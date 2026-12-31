@@ -112,6 +112,30 @@ src/
 
 Markdown은 기존 GFM·줄바꿈을 유지하는 remark AST 계열과 native renderer를 기본으로 하고 HTML 실행을 차단한다. 파일은 승인된 SDK 모듈을 기존 upload/download 계약에 붙인다. 테스트 도구는 jest-expo·RNTL과 Maestro를 단계별 채택한다. 새 의존성의 Hermes Metro 번들 및 React Compiler 호환은 P0/해당 단계에서 확인한다. [remark-gfm](https://github.com/remarkjs/remark-gfm), [Expo unit testing](https://docs.expo.dev/develop/unit-testing/)
 
+### P0-T에서 검증한 코드의 적용 범위
+
+| 코드 | 후속 적용 |
+| --- | --- |
+| `graph/data.ts`, `GraphSpike.tsx` | P3에서 DTO 복사 및 타입 필터, 배치 tick 취소, SVG 간선 합성, 역좌표 hit-test, UI 스레드 이동·핀치를 재사용한다. P0-T는 초기 좌표를 뷰포트에 맞추고 18개 라벨의 밀도만 제한한다. 실제 데이터의 화면 밖 간선 제외, 접근 가능한 관계 목록, 장치별 성능 검증은 P3 작업이다. |
+| `studyRecovery/drafts.ts` | P4에서 schema 검사, 두 슬롯, 저장 순서와 삭제 세대 검사를 가져온다. 검증 화면은 변경마다 쓰고 24시간 fixture를 적용한다. 실제 앱의 debounce·즉시 flush, 서버 만료·스냅숏·복습 입력 범위는 위 학습 정책과 A-STUDY-01–03을 따른다. |
+| `secureStorage/record.ts` | P2에서 단일 레코드의 검증 및 교체 방식을 사용한다. 설치 표시, 세션 상태, 갱신 single-flight와 실제 자격증명 수명은 P2에서 구현한다. |
+| `fileTransfer/policy.ts`, `tempFiles.ts` | P1에서 필요할 때 파일명·MIME·5 MiB 요청 한도의 순수 검사를 공용 후보로 사용한다. 스트림 검증과 계정·요청 단위 파일 정리는 최초 다운로드/보호 이미지 소비 단계에 도입한다. API 경로와 형식은 [INTEGRATION](02-INTEGRATION.md#p0-t-파일-전송과-보호-이미지-계약-확인)을 따른다. |
+| `SpikeHome.tsx`, 화면별 버튼·fixture, `scripts/p0t-server.mjs` | SDK 회귀 확인을 위한 개발 전용 도구다. 실제 기능으로 옮긴 코드의 호출·테스트가 안정되면 개발 진입점과 중복 코드를 제거한다. Home의 `__DEV__`와 `EXPO_PUBLIC_LINUB_SPIKES`가 동시에 켜진 native 실행에서만 보인다. |
+
+Expo 58.1.5와 React Native 0.88.2에서 그래프용 `react-native-svg`, `d3-force`, `@types/d3-force`와 파일·저장소용 SDK 모듈을 설치했다. `expo-file-system`은 기존 전이 의존성을 직접 선언했다. `expo-image`, Gesture Handler, Reanimated 및 Worklets는 기존 버전을 사용했다. SDK 확인 명령과 실제 버전, 테스트 환경은 [P0-T 체크포인트](CHECKPOINT.md#p0-t-네이티브-핵심-기술-검증)에 기록한다.
+
+### Android 그래프 측정
+
+Windows의 Android 17/API 37 `Medium_Phone` x86_64, Expo Go 58.0.7 개발 번들, Hermes 및 React Compiler에서 계측했다. Layout은 fixture 생성부터 마지막 수동 tick과 경로 조립까지, CPU 열은 초기화와 tick 호출 중 JS에서 경과한 시간이다. First는 React 커밋 뒤 두 번째 RAF까지의 대리 지표다. GPU first draw나 출시 빌드의 프레임 시간과 분리해서 해석한다. 프레임은 UI 스레드의 동일 제스처 구간에서 수집했다. `adb shell input swipe`와 Android의 두 포인터 `MotionEvent`를 사용했다.
+
+| 노드 / 간선 | Layout | CPU | First | 이동 p95 / 표본 | 핀치 p95 / 표본 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 60 / 90 | 231 ms | 82 ms | 335 ms | 16.7 ms / 51 | 16.7 ms / 57 |
+| 250 / 500 | 746 ms | 575 ms | 904 ms | 16.7 ms / 49 | 16.7 ms / 58 |
+| 1,000 / 2,500 | 2,929 ms | 2,608 ms | 3,395 ms | 16.7 ms / 37 | 16.7 ms / 56 |
+
+중형의 first는 초기 904 ms와 반복 868/909/722 ms였고, 재시험의 이동·핀치 p95는 각각 16.7 ms였다(각 57프레임). 소형 `FILE #58` 탭은 JS 수신 이후 다음 RAF까지 51 ms였다. 대형의 초기 지연은 레이아웃 계산에서 주로 발생했다. P3에서 크기·유형별 입력 제한과 tick 예산을 먼저 검토하고 대상 Android/iOS 기기와 실제 관계 분포로 재측정한다. SVG를 유지하며 렌더 전환은 근거와 별도 승인이 필요하다. 큰 그래프의 유형 교체 중 이전 계산을 취소해 336/399 노드·간선으로 다시 렌더링했다. Expo Go 전체 PSS는 대형 표시 때 392,889 KiB, 이탈 직후 390,829 KiB, 반복 이탈 후 415,783 KiB였다. JS heap과 네이티브 할당의 회수는 장시간 실기기 프로파일링에서 확인한다.
+
 ## 개발 및 배포 환경
 
 | 환경 | Base URL / 데이터 | 검증 범위 |

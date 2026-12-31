@@ -105,3 +105,92 @@ Linub의 웹 사용자 기능과 서버 계약을 정적 소스에서 대조하�
 - **P0-S2-FE.6 COMPLETED** · 2026-12-31T12:53:25.557Z · [기능 명세](01-FEATURES.md), [연동 계약](02-INTEGRATION.md), [로드맵](05-ROADMAP.md) 및 이 문서를 갱신했다. 활성 114개 중 REST 112개, 신규 미구현 API 23개, 독립 외부 경로 3개를 대조했다. A-FILE-04는 종료 이력으로 보존했다. P0-S1의 단건 알림 인가와 401/403 개선은 사용자 BE 구현 확인, 나머지 권한·토큰 보강은 해당 단계에 남겼다.
 
 **종료 상태** FE 구현·모의 브라우저 검증과 이번 문서 갱신을 완료했다. 실제 격리 BE/DB에서 권한, 저장 루트, 응답 MIME·헤더 및 공개 경로의 분리를 확인해야 P0-S2 통합 검증을 완료로 기록할 수 있다. A-MEDIA-03의 현재 업로드 경로와 조회 접두어 차이는 [실제 계약](02-INTEGRATION.md#파일-접근-제어-계약)에 남겼다. 세 HEAD는 시작 기준과 동일하며 Linub-BE 작업 트리는 깨끗하다. 이번 변경은 Linub-FE 이미지 관련 파일 9개와 Linub-App 지정 문서 4개다. App의 기존 AGENTS.md/기타 문서 변경 상태, FE의 스타일·의존성, 업로드 및 다운로드 코드는 기존 상태를 유지했다. 운영 요청과 파일 이관은 수행하지 않았다.
+
+## P0-T 네이티브 핵심 기술 검증
+
+상태 **COMPLETED** · 시작 2026-12-31T13:16:26.134Z · 최종 갱신 2026-12-31 13:56:08 UTC
+
+App `66cf23ac16563a2a49834c8aec5f5687b32ca721` (master), BE `dea5dda14c1c8cc7f67c64dba1739c4df906303f` (feat/pdf), FE `fec93cd507b3d6aeca358503ee7e09effb4246c8` (develop) 모두 작업 시작 시 깨끗했다. 소스·패키지·개발 설정 변경은 App에서만 수행한다. P0-S1/P0-S2 실제 BE 통합 검증 상태는 대기다. P1은 별도 승인 범위다.
+
+| 단계 | 작업 | 초기 상태 |
+| --- | --- | --- |
+| P0-T.0 | SDK·패키지·기기 확인 | IN_PROGRESS |
+| P0-T.1–6 | 그래프, 학습 복구, SecureStore, 선택, 전송, 보호 이미지 | NOT_STARTED |
+| P0-T.7–8 | 검증·결과 문서화 | NOT_STARTED |
+
+Windows Android SDK/ADB 경로와 기존 AVD `Medium_Phone`을 찾았다. 첫 검사에서 연결된 Android 대상은 없었다. 다음은 SDK 58 호환 도구와 기존 에뮬레이터 실행 가능 여부 확인이다.
+### P0-T.0 및 P0-T.1 구현 체크포인트
+
+- P0-T.0 COMPLETED. Agent CLI `install`로 SDK 58 모듈 7개와 `d3-force`, `install --dev`로 `@types/d3-force`를 추가했다. `package.json`, `package-lock.json`, `app.json`의 SecureStore 및 Sharing config plugin만 설치로 변경됐다. SDK 58.1.5 `status`에서 Expo Go 호환을 확인했다.
+- Android `Medium_Phone` API 37, `emulator-5554` 부팅 완료. 자동 할당은 기존 AVD 중복 실행으로 실패하여 `dev --android --device emulator-5554`로 지정했다.
+- P0-T.1 IN_PROGRESS. `src/spikes/graph/data.ts`, `GraphSpike.tsx`, `src/spikes/SpikeControls.tsx` 작성. 노드·간선 fixture와 clone, RAF tick·해제, SVG 및 UI 측정 코드를 추가했다. 타입·런타임·실측은 대기 중이다.
+- 다음 P0-T.2 AsyncStorage 진행 상태 및 검증 화면을 작성한다.
+### P0-T.2 구현 체크포인트
+
+- IN_PROGRESS. `src/spikes/studyRecovery/drafts.ts`, `StudySpike.tsx`에 버전과 메타데이터 검증, 사용자·모드별 두 슬롯, 저장 직렬화·revision 순서·삭제 세대 검사, AppState 저장 및 손상·만료·버전 fixture를 작성했다. AsyncStorage는 P0-T.0에서 설치했다.
+- 재개 시 `node --test` 순수 저장 테스트와 Android 실제 프로세스 종료 시험을 이어서 실행한다. A-STUDY-01–03은 fixture 상태를 유지한다. 다음 P0-T.3 SecureStore 레코드.
+### P0-T.3 구현 체크포인트
+
+- IN_PROGRESS. `src/spikes/secureStorage/record.ts`, `SecureSpike.tsx`에서 단일 SDK SecureStore 레코드의 fixture 쓰기·읽기·교체·삭제, 사용자 전환·잘못된 레코드·어댑터 오류를 구현했다. 표시에는 사용자 fixture 별칭과 pending 존재 여부만 사용한다.
+- Android 프로세스 종료와 Expo Go native 확인 대기. 재설치 및 백업은 실제 계정 데이터에 영향을 줄 수 있는 작업 없이 별도 검증으로 남긴다. 다음 P0-T.4 Picker와 loopback mock.
+### P0-T.4 구현 체크포인트
+
+- IN_PROGRESS. `src/spikes/fileTransfer/PickerSpike.tsx`, `policy.ts`, `src/spikes/fixtures/mock.ts`, `scripts/p0t-server.mjs`를 추가했다. 사진·문서 선택, 원본 URI/캐시 사본, 지원 형식과 파일 크기, RN FormData 및 loopback 서버 전체 multipart 5 MiB 확인을 구현했다.
+- 로컬 mock은 `127.0.0.1:8765` 전용이다. Android Expo Go의 초기 템플릿 진입까지 `dev --android --device emulator-5554 --localhost --detach --wait-ready`로 확인했다. 첫 typecheck에 있던 RN `absoluteFillObject` 사용은 `absoluteFill`로 교체했다. 다음 P0-T.5 SDK 58 파일 다운로드 및 공유 후 실제 Android picker를 실행한다.
+### P0-T.5 구현 체크포인트
+
+- IN_PROGRESS. `src/spikes/fileTransfer/tempFiles.ts`, `DownloadSpike.tsx` 구현. `expo/fetch`와 SDK 58 `Directory`, `File`, `FileHandle`로 HTTP·MIME·파일 선두 바이트와 실제 크기를 확인한다. UTF-8 파일명, 동일 이름 분리, 취소/오류/계정 전환 정리와 Android 공유 시트를 연결했다.
+- loopback mock이 8765에서 시작됐고 시험용 PNG·PDF·텍스트 fixtures를 임시 폴더에 생성했다. 로컬 모의 검증, 기기에서 스트림 취소 및 공유 대상 확인은 P0-T.7에서 진행한다. 다음 P0-T.6 보호 이미지 방식 비교와 개발 진입점.
+### P0-T.6 구현 체크포인트
+
+- IN_PROGRESS. `src/spikes/privateImage/PrivateImageSpike.tsx`에서 GET `expo-image` 전달 경로와 검증 후 임시 파일 경로를 같은 fixture에 연결했다. POST 문의 mock은 JSON 본문만 사용한다. 이미지 전환에서는 keyed view, 활성 요청/파일 정리, `cachePolicy=none`을 적용했다. 공개 fixture는 독립 버튼으로 진입한다.
+- `src/spikes/SpikeHome.tsx`와 기존 `src/app/index.tsx`의 개발 조건(`__DEV__`, opt-in, native)을 연결했다. 앱 라우트 추가는 없다. A-MEDIA-03의 공개 정책과 A-MEDIA-04 앱 제외는 기존 계약을 사용한다.
+- 다음 P0-T.7 타입·lint·SDK, release bundle guard, Node 테스트, Android 시나리오 및 그래프 측정을 실행한다.
+### P0-T.7 실행 중간 체크포인트
+
+- IN_PROGRESS. `scripts/p0t.test.mjs`의 9개 Node 테스트, Expo Agent CLI `typecheck`, `lint`, `install --check`를 통과했다. `lint` 초기 구성에서 `eslint.config.js`, `eslint`, `eslint-config-expo`가 추가됐다. 개발 플래그를 켠 채 `npx.cmd expo export --platform android --no-bytecode`를 실행했고 release JS에 P0-T 홈·문의·캐시 표식이 없었다. 현재 소스의 최종 재검사는 종료 전에 한다.
+- Android Expo Go 58.0.7, API 37에서 학습 시작·문항·답 변경·연속 8회 후 r11, AppState background 저장 r12, 사용자·모드 분리, SecureStore 쓰기·교체·사용자 전환·손상·모의 오류를 확인했다. `am force-stop host.exp.exponent`의 실행 PID 변경을 확인했고, 이후 상태 읽기 시험 중이다.
+- 그래프 최초 진입과 뷰포트 재계산을 보강했다. 소형 최초 확인은 layout 250 ms, CPU 92 ms, 첫 렌더 대리값 423 ms였다. 동일 기기의 세 규모 반복 시나리오와 picker·파일·보호 이미지 시험이 남아 있다.
+### P0-T.1–P0-T.6 Android 실행 증적 중간 저장
+
+- P0-T.1 실제 Expo Go에서 세 규모와 위치 초기화, 이동 `adb shell input swipe`, 두 포인터 `MotionEvent` 핀치 및 대형 타입 교체를 확인했다. 레이아웃·first·p95·PSS는 [아키텍처 측정 표](03-ARCHITECTURE.md#android-그래프-측정)에 기록했다. 노드 선택 및 중형 반복 측정을 남겼다.
+- P0-T.2 `am force-stop` 전 Expo Go PID 8700, 종료 직후 PID 없음, 재실행 PID 9366. 자유 풀이 r12의 문항 101/선택 ID 1012/2초, 복습 r1의 문항 201이 복구됐다. r11 이후 AppState에서 r12 저장, 사용자·모드 분리, 대기 쓰기 직후 로그아웃 후 두 모드 empty, 만료·미지원 버전 처리를 확인했다. 손상은 Node 검증을 통과했으며 Android 버튼 재시험이 남았다.
+- P0-T.3 동일 프로세스 재시작에서 fixture-b 및 pending 표시가 복구됐고 삭제 후 missing이었다. 잘못된 레코드 및 강제 어댑터 오류도 확인했다. 실제 인증 정보나 인증 서비스는 사용하지 않았다.
+- P0-T.5 PDF 592 B/PNG 303 B/TXT 25 B, 한글 파일명, 동일 PDF 두 위치, 401/404·잘못된 octet-stream 거절, 지연 취소 후 임시 폴더 수 유지, 사용자 변경 시 초기화와 공유 시트를 확인했다. SDK 58 `File.preview`로 외부 PDF 뷰어에서 `리눅스 시험지.pdf`가 열렸다.
+- P0-T.6 계정 보호 GET·문의 POST 파일 렌더, 401/403/404·잘못된 MIME/시그니처 거절 시 폴더 0, 명시적 공개 이미지와 header GET을 확인했다. 같은 URL의 재요청이 mock GET 횟수 8→9였고 `cacheType none`, `getCachePathAsync` 키 없음이었다. header source는 403 상태/MIME을 구조화하지 못했고 POST를 표현할 수 없었다. 지연 응답 전환 재시험과 Picker 검증을 진행 중이다.
+### P0-T.4 multipart 호환성 수정 및 P0-T.6 계정 경합 확인
+
+- Android에서 사진 선택·303 B PNG 미리보기와 취소, 사라진 파일의 읽기 오류를 확인했다. 기존 `{ uri, name, type }` + 전역 `fetch` 조합은 송신 전 실패했다. `expo` 58의 `runtime.native.ts` 및 SDK 문서로 전역 fetch 교체를 확인했다. 비교 경로를 `expo/fetch` + 이름 있는 SDK File 사본과 RN XHR + URI FormData로 조정했다. SDK·전역 환경 설정 변경이 없으며 양쪽 Android 재시험 중이다.
+- 보호 이미지의 동일 URL에서 fixture-b 주황색을 표시한 뒤 지연 요청 중 fixture-a로 전환했다. 전환 후 3초가 지나도 화면에 fixture-a 파란색만 남았다. `tempFiles.ts`와 `SpikeHome.tsx`에 새 실행 시 전용 캐시 폴더 정리를 연결했다.
+
+### P0-T 최종 검증표
+
+| 단계 | 상태 | 실행 결과 및 후속 검증 |
+| --- | --- | --- |
+| P0-T.0 | COMPLETED | Windows · Node 26.13.0 · npm 11.20.0 · Expo 58.1.5 · React 19.3.0 · RN 0.88.2 · Router 58.1.2. 기존 Android AVD `Medium_Phone` x86_64 API 37/Android 17, 1080×2400, Expo Go 58.0.7에서 실행했다. |
+| P0-T.1 | COMPLETED | 세 규모에서 SVG, 데이터/유형 변경, 이동·핀치·위치 초기화 및 노드 탭을 확인했다. 중형 first는 4회 722–909 ms, 제스처 p95는 16.7 ms였다. 대형의 수렴 지연과 PSS 표본은 [그래프 측정](03-ARCHITECTURE.md#android-그래프-측정)에 기록했다. 실기기와 메모리 회수 프로파일링은 P3로 추적한다. |
+| P0-T.2 | COMPLETED | 앱 프로세스 실제 재실행에서 자유 풀이 r12와 복습 r1을 복구했다. Android에서 사용자·모드 분리, 빠른 저장, AppState flush, 로그아웃 전 대기 쓰기, 손상·만료·버전을 확인했다. iOS 저장과 A-STUDY-01–03 서버 연동은 후속 검증이다. |
+| P0-T.3 | COMPLETED | Expo Go PID 8700→종료→9366에서 단일 SecureStore 레코드가 복구됐다. 생성·읽기·교체·사용자 전환·삭제·빈 값·손상·모의 오류를 확인했다. Android의 실제 저장소 장애와 재설치·백업, iOS Keychain·재설치는 미실행이다. |
+| P0-T.4 | COMPLETED | Android 사진 96×64 PNG 303 B 선택·미리보기와 선택 취소, 원본 content URI·캐시 사본, 사라진 파일·비허용 MIME 및 네트워크 오류를 확인했다. RN URI 전송은 원본 및 사본의 한글 TXT 25 B를 multipart 441 B로 보냈고 업로드 취소를 확인했다. 정확히 5,242,880 B의 파일을 선택한 뒤 전체 요청에서 413, 5,242,881 B는 클라이언트에서 제한했다. SDK `File`은 PNG 303 B를 multipart 594 B로 보냈으며 한글 TXT 사본은 25 B였고 `File.type`이 비었다. |
+| P0-T.5 | COMPLETED | 인증 헤더, UTF-8 이름, 정상 파일 길이, 같은 이름 분리, 401/404·HTML 응답 거절, 취소·계정 변경·임시 자원 정리를 확인했다. Android 공유 시트와 외부 PDF 뷰어를 각각 확인했다. |
+| P0-T.6 | COMPLETED | 인증 GET 및 문의 JSON POST, 실패·MIME 검증 이전의 파일 미생성, 지연 응답의 계정 교체 격리, 명시적 공개 표시를 확인했다. GET `source.headers`는 같은 항목을 다시 받아 cacheType none, URL 디스크 키 없음이었다. 보호 이미지 권장안은 [연동 계약](02-INTEGRATION.md#파일-접근-제어-계약)의 명시적 fetch·검증·계정 범위 임시 파일이다. |
+| P0-T.7 | COMPLETED | Node 테스트 9/9, 타입·lint·SDK 매칭, Android Expo Go smoke에서 최신 번들 재로딩·런타임 확인·5초 오류 창 0건, Android release JS export를 확인했다. Android 실기기·전용 Development Build·서명된 release 실행은 미실행이다. Windows 환경의 iOS 실행은 BLOCKED로 관리한다. |
+| P0-T.8 | COMPLETED | [연동](02-INTEGRATION.md), [아키텍처](03-ARCHITECTURE.md), [디자인](04-DESIGN.md), [로드맵](05-ROADMAP.md) 및 이 체크포인트를 반영했다. 세 Git HEAD와 변경 파일 26개, `git diff --check` 및 P0-T 교차 참조 링크 6개를 대조했다. |
+
+**추가 의존성** `@react-native-async-storage/async-storage` 2.2.0, `d3-force` 3.0.1, `react-native-svg` 15.16.0, `expo-document-picker` 58.0.5, `expo-image-picker` 58.0.10, `expo-secure-store` 58.0.4, `expo-sharing` 58.0.25. 기존 전이 의존성 `expo-file-system` 58.0.18을 직접 선언했다. 개발 의존성은 `@types/d3-force` 3.0.10, Expo lint 초기 구성의 `eslint` 9.39.5, `eslint-config-expo` 58.0.4다. 기존 `expo-image` 58.0.19, Gesture Handler 3.3.0, Reanimated 4.7.1, Worklets 0.13.3을 사용했다.
+
+**주요 검증 명령** `npx.cmd --yes @expo/agent-cli install --check`, `typecheck`, `lint`, `smoke --android`, `node --test scripts/p0t.test.mjs`, `npx.cmd expo export --platform android --no-bytecode`, `adb reverse`, `adb shell am force-stop`, `adb shell am start`, `adb shell input swipe`, 두 포인터 `MotionEvent`, `adb shell dumpsys meminfo`를 실행했다. `EXPO_PUBLIC_LINUB_SPIKES=1`로 내보낸 release JS에 개발 진입점과 fixture 마커가 없는 것을 확인했다. Node 테스트의 ES 모듈 감지 안내와 Node 자식 프로세스 deprecation 안내는 실행을 막지 않았다. npm 설치 시 의존성 감사 경고 7건을 보고했다.
+
+**변경 파일 26개**
+
+- `app.json`, `package.json`, `package-lock.json`, `eslint.config.js`, `src/app/index.tsx`
+- `scripts/p0t-server.mjs`, `scripts/p0t.test.mjs`
+- `src/spikes/SpikeHome.tsx`, `src/spikes/SpikeControls.tsx`, `src/spikes/fixtures/mock.ts`
+- `src/spikes/graph/GraphSpike.tsx`, `src/spikes/graph/data.ts`, `src/spikes/studyRecovery/StudySpike.tsx`, `src/spikes/studyRecovery/drafts.ts`
+- `src/spikes/secureStorage/SecureSpike.tsx`, `src/spikes/secureStorage/record.ts`, `src/spikes/privateImage/PrivateImageSpike.tsx`
+- `src/spikes/fileTransfer/PickerSpike.tsx`, `src/spikes/fileTransfer/DownloadSpike.tsx`, `src/spikes/fileTransfer/policy.ts`, `src/spikes/fileTransfer/tempFiles.ts`
+- `docs/02-INTEGRATION.md`, `docs/03-ARCHITECTURE.md`, `docs/04-DESIGN.md`, `docs/05-ROADMAP.md`, `docs/CHECKPOINT.md`
+
+**재개 지점** P1 공통 기반은 별도 승인 후 시작할 수 있다. 코드 재사용 및 스파이크 제거 계획은 [아키텍처](03-ARCHITECTURE.md#p0-t에서-검증한-코드의-적용-범위)에 기록했다. P0-S1·P0-S2 실제 격리 BE 통합, A-STUDY-01–03, A-MEDIA-03 활성화 시 경로 검토, Android 실기기와 iOS, `@ModelAttribute` 및 실제 사용자 권한은 각 단계에서 확인한다. 재현은 [로드맵](05-ROADMAP.md#p0-t-실행과-후속-검증)을 따른다.
+
+**최종 Git** 세 HEAD는 위 시작 기준과 일치한다. Linub-FE 0개, Linub-BE 0개, Linub-App 26개가 최종 작업 트리 변경 수다. P0-S1·P0-S2의 실제 격리 서버 검증 상태는 대기다.

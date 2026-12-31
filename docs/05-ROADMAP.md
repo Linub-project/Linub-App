@@ -9,7 +9,7 @@
 | P0-L1 | 첫 작업. 저장소 비교, SDK·Node·npm·ADB와 로컬 HTTPS/격리 DB·메일·테스트 계정 확인. 구현 지시가 선행 | 공통 기반, F-APP-01, F-APP-05, F-DICT-06 검증 환경 | App/BE 개발 환경, 서비스 API 변경 없음 | Android emulator 또는 기기 연결, 로컬 fixture 스모크, 비밀 분리, API 계약 fixture와 증적. P0에서 운영 요청 제외 | Android 확인 후 P1·기술 스파이크 진행. iOS 환경 대기는 별도 기록 |
 | P0-S1 | 인증과 권한 조기 보강 | F-APP-01–02, F-NOTE-01, F-DICT-05 / A-ADM-03, A-NOTE-02–03, A-DICT-01, A-DICT-06–07, A-AUTH-01–06 | 사용자 BE 변경으로 단건 알림 소유권 및 401/403 응답 보강 구현 | [정적 대조](02-INTEGRATION.md#기존-보안-재검증과-조기-보강) 완료. 실제 테스트 계정/DB에서 웹 인증과 소유권 회귀 대기 | 관리자 자격·상태, 사전 메모 매처, 기존 웹 토큰 용도·폐기는 별도 BE 범위. 공용 배포의 보안 게이트 유지 |
 | P0-S2 | 비공개 저장 및 기존 웹 조회 전환 | F-MY-04, F-HELP-03–04, F-LEARN-03, F-COM-02 / A-FILE-01–03, A-MEDIA-01–04 | 사용자 BE 구현 확인. 이번 승인 범위에서 FE 이미지 조회만 변경 | 기존 예시 이관 생략. FE.1–FE.6 및 검증 증적은 [CHECKPOINT](CHECKPOINT.md#p0-s2-웹-비공개-이미지-연동) | 실제 격리 BE에서 권한·MIME·저장 위치 포함 통합 검증 대기. 앱 소비는 P4/P5에서 검증 |
-| P0-T | 그래프·복구·파일 기술 스파이크. P0-L1 이후 병행 | F-DICT-06, F-APP-05, F-LEARN-03 / A-DICT-09–10, A-STUDY-01–03, A-FILE-02 | App 검증, BE fixture 또는 모의 계약. 구현 승인을 받은 범위만 | SVG/Hermes/제스처 Android 측정, 데이터 재시작 기록, FileSystem/Picker/Sharing의 URI·MIME·cache 검증 계획, iOS backlog 등록 | 통과 기준 정리 후 P3/P4. 시각 그래프 대안 renderer 전환 여부 판단 |
+| P0-T | 그래프·복구·보안 저장·파일·보호 이미지 기술 스파이크. P0-L1 이후 병행 | F-DICT-06, F-APP-05, F-LEARN-03, F-MY-04 / A-DICT-09, A-STUDY-01–03, A-FILE-01–02, A-MEDIA-01–02 | App, fixture 및 loopback 계약 | [기기 및 정적 시험 증적](CHECKPOINT.md#p0-t-네이티브-핵심-기술-검증), [재현 절차](#p0-t-실행과-후속-검증) | Android 실기기와 iOS, 실제 BE 통합 대기는 해당 후속 단계에서 관리. P1 착수는 별도 승인 |
 | P1 | 공통 기반. P0-L1 이후 | F-HELP-06 및 전체 UI / API client·fixture 공통 | App, BE API 개발 없음 | Root Stack/JS Tabs·라이트 모드·typed routes, tokens/accessible UI, fetch/Query·오류 모델. typecheck/lint와 Android dev smoke | P2-A/P3 진입. mock의 성공은 BE 계약 통과에 포함하지 않음 |
 | P2-B | 모바일 전용 인증. P0-S1의 공용 권한 기준과 격리 DB | F-APP-01, F-AUTH-01–03 / A-MOB-01–04, A-MAIL-01–02, A-USER-04 | BE 신규 API/모델, 웹 회귀만 | 회전 원자성·응답 유실·재사용·폐기·다중 기기·상태 및 쿠키 없는 signup, 기존 웹 쿠키 계약 회귀 | 세션 계약 fixture와 유효한 권한 보강 통과 후 회원 기능 통합 가능 |
 | P2-A | 앱 인증·부팅·권한. P1, P2-B contract fixture 이후 로컬 개발 | F-APP-01, F-AUTH-01–03 / A-MOB-01–04, A-MAIL-01–02, A-USER-04 | App, BE 계약 P2-B | SecureStore와 설치 표식, me 복구·세대/캐시·로그아웃·오프라인, Android 앱 강제 종료 실기기 테스트 | P2-B/P0-S1 및 HTTPS 통합 통과 후 일반 회원 기능. iOS 확인은 출시 게이트로 추적 |
@@ -22,6 +22,22 @@
 | P6 | 최종 회귀·Staging 및 양 플랫폼 출시 준비. P3–P5 구현·검증 및 결정 등록 | 이전·신규 전 범위, F-EXAM-05·F-X-01–03의 제외 진입점 및 F-OPS-01 운영 | App/BE 배포 준비, FE 회귀만 | Android emulator 및 실기기와 iOS 실제 기기·서명 candidate, 전체 권한/API 회귀, 스토어 삭제·UGC 증적, 바이너리 origin/권한/manifest | 미확인 iOS 또는 인증·민감 파일·삭제·UGC 운영 실패는 해당 출시 차단. 승인 후에만 EAS Submit |
 
 P0-L1·P0-T·P1의 독립 작업과 테스트용 기반은 착수 지시 후 진행할 수 있다. 범위가 정해진 BE 작업과 앱 작업은 위 하위 단계로 분리해서 지시할 수 있다. 선행 통합을 통과하기 전에는 일반 회원 기능의 실제 연동 완료를 기록하지 않는다.
+
+## P0-T 실행과 후속 검증
+
+Windows에서 `Linub-App`을 작업 디렉터리로 사용한다. ADB 경로는 Android SDK의 `platform-tools`를 사용한다. 한 터미널에서 `node scripts/p0t-server.mjs`를 실행하고, 다른 터미널에서 다음 순서로 Expo Go를 연다. `emulator-5554`는 `adb devices -l`에서 확인한 대상 ID로 바꾼다.
+
+```powershell
+adb -s emulator-5554 reverse tcp:8765 tcp:8765
+$env:EXPO_PUBLIC_LINUB_SPIKES = '1'
+npx.cmd --yes @expo/agent-cli dev --android --device emulator-5554 --localhost --detach --wait-ready
+node --test scripts/p0t.test.mjs
+```
+
+1. 그래프에서 세 규모를 선택하고 `다시 측정`, 1초 이상 이동·핀치, 노드 탭과 초기화를 실행한다. HUD의 layout·CPU·first 및 프레임 p95와 표본 수를 각각 기록한다. P3에서 중급 Android 실기기의 목표를 다시 측정하고 실제 데이터가 확보되면 밀집 분포와 크기를 함께 확인한다.
+2. 학습에서 `시작 → 답 변경 → 다음 문항 → 연속 8회`를 수행하고 홈 키로 전환한다. 보안에서 저장과 교체를 실행한 뒤 `adb -s emulator-5554 shell am force-stop host.exp.exponent`와 `adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d exp://127.0.0.1:8081 host.exp.exponent`를 실행한다. 앱이 보이면 학습의 마지막 완료 revision과 SecureStore의 소유자/갱신 표시를 확인한다. 로그아웃 직전 저장 경합과 계정·모드 분리도 확인한다.
+3. `node scripts/p0t-server.mjs --fixtures <임시폴더>`로 파일을 만들고 Android 다운로드 폴더에 복사한다. 선택 화면에서 사진, 사본, 원본 URI, 취소 및 두 용량 경계를 실행하고 mock이 받은 크기와 한글 파일명을 확인한다. 다운로드/비공개 화면에서 HTTP·MIME 오류, 지연 및 사용자 변경, 공개 이미지, 공유와 정리 상태를 확인한다.
+4. P2는 Android 개발 빌드에서 앱 자체 SecureStore·설치 표시·백업 정책과 읽기/쓰기 오류를 검증한다. P3는 실기기의 그래프 프레임과 메모리, TalkBack/VoiceOver를 측정한다. P4/P5는 앱 빌드에서 문서 제공자, 사진 권한·HEIC, 파일명·공유 대상, 보호 이미지의 임시 파일 수명과 캐시 전환, 실제 BE의 권한 및 바인딩을 검증한다. iOS는 실기기/시뮬레이터에서 네이티브 동작과 재설치 및 Keychain까지 확인한 뒤 각 플랫폼 검증을 통과 처리한다.
 
 ## 테스트 전략
 

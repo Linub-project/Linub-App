@@ -29,6 +29,12 @@ function getDevMenuHint() {
 }
 
 export default function HomeScreen() {
+  if (__DEV__ && process.env.EXPO_PUBLIC_LINUB_SPIKES === '1' && Platform.OS !== 'web') {
+    // Metro removes this development-only require from release bundles.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { SpikeHome } = require('../spikes/SpikeHome') as typeof import('../spikes/SpikeHome');
+    return <SpikeHome />;
+  }
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>

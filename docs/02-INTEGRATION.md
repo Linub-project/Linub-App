@@ -699,7 +699,15 @@ A-FILE-04는 삭제된 `/files/**` 정적 매핑의 이전 ID다. 현재 엔드�
 
 **웹 소비** 네 함수는 기존 Axios 인스턴스와 `responseType: "blob"`, 선택적 AbortSignal을 쓴다. `PrivateImage`는 리소스 ID·파일 참조·현재 사용자 경계에 따라 조회하며 공통 `Image`에 생성한 Blob URL을 전달한다. 로딩과 오류는 같은 이미지 컨테이너의 상태로 표시한다. JSON 오류 Blob은 기존 메시지 추출 방식으로 읽고, 빈 응답·네트워크 실패·손상 이미지에는 공통 실패 표시를 사용한다. 계정 전환·로그아웃·화면 이탈에서 요청과 Blob URL을 정리한다.
 
-**React Native 소비** F-MY-04는 A-MEDIA-01에 현재 Bearer를 전달한다. 비회원 문의 이미지가 별도 승인될 경우 A-MEDIA-02 호출의 비밀번호는 현재 상세의 메모리 값으로만 전달한다. `fetch`를 쓰는 네이티브 클라이언트는 성공 응답의 MIME/바이너리와 오류 응답을 분리하고, 보호된 임시 파일 또는 메모리에서 렌더링한다. 세션 전환이나 이탈 이후 요청, 임시 파일, 이미지 캐시를 정리한다. A-MEDIA-03에 의존하지 않고 기존 공개 출제 요청 이미지 계약을 사용하며 A-MEDIA-04는 앱 관리자 제외 범위를 유지한다.
+**React Native 소비** F-MY-04는 A-MEDIA-01에 현재 Bearer를 전달한다. 비회원 문의 이미지가 별도 승인될 경우 A-MEDIA-02 호출의 비밀번호는 현재 상세의 메모리 값으로만 전달한다. P0-T에서는 명시적 `expo/fetch`와 사용 범위를 제한한 캐시 디렉터리의 임시 파일을 기본안으로 삼는다. HTTP·MIME·파일 시그니처를 검사한 성공 응답만 `expo-image`의 `cachePolicy="none"`으로 렌더링한다. 대상 변경과 세션 전환에서는 렌더 키를 교체하고, 기존 요청을 취소하며 늦은 결과와 파일을 폐기한다. 시작 시 전 실행에서 남은 전용 임시 디렉터리를 제거한다. GET `source.headers`는 비교용이며 앱 연동에서는 상태 코드와 MIME 처리 및 POST 본문 전송이 필요하다. A-MEDIA-03에 의존하지 않고 기존 공개 출제 요청 이미지 계약을 사용하며 A-MEDIA-04는 앱 관리자 제외 범위를 유지한다. [Expo Image SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/image/)
+
+### P0-T 파일 전송과 보호 이미지 계약 확인
+
+- 선택기에서는 사진 라이브러리를 ImagePicker, 일반 첨부를 DocumentPicker로 연다. `copyToCacheDirectory: true`를 기준으로 즉시 읽을 수 있는 사본을 얻고 Android의 원본 `content://`는 선택한 공급자의 URI 접근 가능 여부를 확인한다. MIME은 BE 허용 목록에 맞추고, 크기를 알 수 없는 문서는 읽을 수 있는 사본 확보 후 검증한다. 파일 크기를 사전 검사하고 multipart 본문 전체에는 boundary·필드·헤더가 포함되므로 HTTP 413을 별도로 처리한다.
+- SDK 58의 기본 `fetch`는 `expo/fetch`다. `{ uri, name, type }` 형태를 `FormData`에 전달한 첫 Android 요청은 서버에 도달하지 않았다. SDK `File` 전송은 선택 URI를 읽어 정제한 원본 이름으로 임시 사본을 만들고 MIME·크기를 확인한 뒤 `FormData`에 넣는다. 원본 URI·파일명·MIME을 직접 넣는 비교 경로는 RN `XMLHttpRequest`로 한정한다. 두 경로 모두 네트워크 계층이 `Content-Type`과 boundary를 생성한다. P5에서 실제 바인딩·MIME과 메모리 사용을 검증한 뒤 transport를 확정한다. [Expo SDK 58 fetch](https://docs.expo.dev/versions/v58.0.0/sdk/expo/#expofetch-api), [React Native 네트워킹](https://reactnative.dev/docs/network)
+- Android에서는 RN URI 전송의 문서 원본 `content://`·캐시 사본 모두에서 한글 이름·`text/plain`·boundary를 확인했다. SDK `File`은 PNG를 전송했지만 한글 이름의 TXT 사본에서 `File.type`이 비어 해당 경로에서 전송을 중지했다. Expo Go에서 DocumentPicker가 반환한 일부 사본은 모듈의 `Paths.cache` 범위 밖에 있었다. 파일 존재 확인은 접근 권한이 있는 범위에서 적용하고, 공급자 원본·사본의 읽기 실패는 전송 오류로 처리한다. 초기 앱은 파일명과 MIME을 보존하는 URI multipart 경로를 우선 검토하고, 실제 `@ModelAttribute` 시험에서 한글 filename 인코딩과 API의 multipart 필드별 계약을 확인한다.
+- 다운로드 형태인 A-FILE-01/02는 `application/octet-stream`을 사용할 수 있다. 보호 이미지 MIME과 분리해 파일 종류·선두 바이트·길이를 확인한 후 임시 폴더에 저장한다. 서버의 UTF-8 `filename*`를 우선하며 잘못된 이름은 정제 또는 대체한다. 같은 이름의 파일도 요청별 폴더를 사용한다. 사용자 의사에 따라 `File.canPreview`·`File.preview`로 Android의 외부 PDF 앱 또는 iOS Quick Look에 전달하거나 `Sharing.shareAsync`로 시스템 공유를 연다. 서버 자격증명은 Authorization 헤더로 전달한다. [Expo FileSystem SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/filesystem/)
+- 인증 및 파일 요청의 이번 검증은 loopback fixture를 사용한다. 실제 Spring `@ModelAttribute`의 바인딩, 사용자 권한, `Content-Disposition` 및 실데이터의 형식·크기 분포는 P0-S1/P0-S2 및 실제 기능 통합 시험에서 확인한다. 추가 BE 변경의 선행 조건이 되는 P0-T 신규 계약은 없다. A-MEDIA-03을 향후 활성화하려면 `ProblemRequestCreateFlow.create`, `ImageService.uploadProblemImage`, `PrivateImageViewFlow.getProblemRequestImage`의 저장 경로와 prefix 정책을 함께 검토한다.
 
 ### B-05 계정 삭제 계약과 데이터 처리
 
