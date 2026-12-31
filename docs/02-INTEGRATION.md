@@ -1,0 +1,774 @@
+# 기존 백엔드 연동 계약
+
+기준 커밋은 [CHECKPOINT](CHECKPOINT.md)를 참조한다. Spring Boot 4.1.1, Java 21, Gradle, Spring Security/JPA, MySQL, 메일, Redis 통합, Docker/WebSocket, OpenPDF 의존성은 `Linub-BE/build.gradle` 기준이다. HTTP 진입점에서 Controller → Flow 또는 Service → Repository/도메인으로 이어진다. 다음 표와 본문의 BE 경로는 `Linub-BE/src/main/java/com/linub/`, FE 경로는 `Linub-FE/src/` 기준이다. 배포 설정값과 실제 세션은 정적 소스에서 확정할 수 없다.
+
+## 인증과 오류
+
+- **확인** `apis/instance.js`는 `VITE_BACKEND_URL`을 읽고 publicApi, Bearer API, withCredentials 인증 API를 나눈다. `utils/tokenStore.js`의 Access Token은 메모리 값이며 `contexts/authContext.jsx`는 시작 시 reissue → me를 호출한다. 일반 API의 401에서 공유 refreshPromise로 갱신한 뒤 요청당 한 번 재시도한다. authApi에 같은 재시도 루프는 없다. `apis/error.js`는 서버 message/code에서 읽고 기본 메시지로 폴백한다.
+- **확인** `controller/authentication/AuthController.java`, `flow/authentication/{Login,Signup,Logout,ReissueAccessToken,Withdraw}Flow.java`, `util/CookieUtil.java` 기준 가입·로그인은 `JwtResponse.token`과 별도 `Set-Cookie`를 반환한다. `refresh_token`은 HttpOnly, Secure, SameSite=None, Path=/이며 재발급은 그 쿠키만 바인딩한다. 재발급은 활성 사용자 여부를 검사하고 Access Token을 반환한다. 로그아웃/탈퇴는 Bearer 사용자로 처리하고 쿠키를 만료시킨다. 기존 서버 폐기와 토큰 용도는 R-INT-07에서 분석한다. FE 가입 완료 화면은 Access Token을 적용하지 않고 로그인으로 이동한다.
+- **확인** `config/SecurityConfig.java`, `constant/SecurityConstant.java`, `util/JwtAuthenticationFilter.java` 기준 Bearer의 사용자 ID와 역할로 principal을 구성한다. 관리자 URL은 역할 검사, 공개 패턴 외는 인증이 필요하다. 공개 패턴은 일부 경로의 HTTP 메서드까지 한정하지 않으므로 사전 메모처럼 principal이 필요한 공개 패턴을 앱에서는 회원 기능으로 다룬다. P0-S1 이후 필터가 JWT 클레임을 직접 파싱하고 만료·형식 오류에서 인증 컨텍스트를 지우며 빈 401과 `WWW-Authenticate: Bearer`를 보낸다. Spring Security 진입점은 미인증 401, 권한 부족 403을 설정한다. 접근 차단, 빈 본문, 잘못된 JSON, 통신 실패를 별개로 처리한다. `response/exception/GlobalExceptionHandler.java`의 BaseException 계약은 인벤토리 공통 규칙을 따른다.
+- **확정** 앱은 [B-01 모바일 인증](#b-01-모바일-인증-계약)을 사용한다. 네이티브 인증의 선행 검증은 SecureStore·세션 복구·폐기와 서버 응답 유실이다(R-INT-01). 브라우저 쿠키와 기존 웹 엔드포인트는 웹 계약을 유지한다.
+
+## 시험과 사용자 격리
+
+- **확인** `flow/exam/{ExamFreeCreateFlow,ExamMockCreateFlow,ExamSessionViewFlow,ExamSessionManipulateFlow,ExamSessionSubmitFlow}.java`에서 자유 풀이는 문제 배열을 만들고 모의는 DB 세션 ID를 만든다. 조회·선택·상태 변경·제출은 세션 소유자 기준 검사다. 선택은 세션 문항 및 옵션 소속을 검사하며, 제출은 IN_PROGRESS만 받아 채점 후 오답을 생성한다. `domain/exam/ExamSession.java`와 `scheduler/ExamScheduler.java`는 상태·만료·누적 시간의 원천이다. 중단의 amount는 경과량이고 resume는 누적 시간과 만료를 사용한다. 사용자 캐시의 시간·답안보다 서버 상태를 우선한다.
+- **R-INT-02 (P0)** 중단 요청은 클라이언트 amount를 받으며 옵션 저장 시에도 서버가 마지막 선택 이후 경과량을 누적한다. 뒤로가기·네트워크 응답 유실·기기 시간대 변경·서버 스케줄러와 경합할 때 중복/누락 가능성이 있다. A-EXAM-09 DTO의 시간을 확인해 표시 기준을 정하고, 답안 저장을 문항별 순서 보장 후 상태 변경을 실행한다. 전송 결과가 불명확하면 재조회로 복구한다. 동일 계정 웹/앱 동시 변경과 정지 후 재개·제출을 검증 환경에서 비교한다. 기기 타이머로 자동 제출하는 기능은 별도 승인이 필요하다.
+- **확인** 북마크 생성은 중복을 검사하고 상세와 삭제는 소유권을 검사한다(`flow/problem/ProblemBookmarkFlow.java`). A-PROB-03의 `ProblemViewResponse`는 질문·유형·보기·이미지·코드 데이터를 포함하나 정답·해설 조회는 없다. FE 상세의 조건부 이미지·코드 분기는 해당 컴포넌트 import가 누락되어 있다. 오답 복습은 ID 유효성과 소유권 검사 후 문항 데이터를 반환한다(`ProblemWrongViewFlow.java`). 사전 메모는 인증 사용자와 사전 ID 조합으로 처리한다(`flow/dictionary/DictionaryMemoFlow.java`, `DictionaryViewFlow.java`).
+
+## 엔드포인트 전수 인벤토리
+
+현재 BE에서는 112개 REST 매핑과 `WebConfig`의 정적 리소스 패턴 1개, `WebSocketConfig` 1개가 확인된다. 활성 진입점은 114개다. 웹 소스, 앱 전환과 로드맵의 API 참조는 이 표의 ID를 따른다. 권한은 정적 소스 기준이며 실제 Cloud/proxy 경로는 추후 확인한다. 왼쪽의 경로 변수는 명시된 URL 위치와 Controller 시그니처를 따른다. `Pageable`은 `page` 0 기반, `size`, `sort=필드,asc|desc`다. FE의 URL 페이지는 해당 화면에서 1 기반 표시한다. Spring Page의 `content,totalElements,totalPages,number,size,numberOfElements`를 adapter에서 읽고 직렬화 형식은 스테이징 fixture로 고정한다. 성공 응답은 DTO, 숫자, 목록, 파일 또는 빈 본문이다. BaseException은 `{success:false,code,message}`와 코드별 HTTP 상태다.
+
+| 분류 | 뜻 | 수 |
+| --- | --- | --- |
+| 그대로 | 현재 계약 사용 | 46 |
+| 앱 처리 | 네이티브 직렬화, 파일, 캐시, 클라이언트 흐름 수정 | 14 |
+| 신규 계약 | 아래 신규 설계 인벤토리에서만 집계 | 0 |
+| 수정 검토 | 보안/계약 검토 이후 사용 | 3 |
+| 검증 | 실기기 또는 격리 환경에서 검증 후 채택 | 3 |
+| 제외 | 관리자·Lab·웹 인증 전용·미연결/비이전 API | 48 |
+
+FE 열의 함수는 `apis/<모듈>.js` 또는 명시한 Context/기능 기준이다. 함수가 있어도 UI 호출이 없는 경우 [대조 결과](#fe와-be-불일치-및-미연결-진입점)와 [파일 접근 제어 계약](#파일-접근-제어-계약)에 표시한다. JSON DTO와 관련 model은 아래 필드 표를 따른다. ¹ 사전 공개 URL 패턴과 회원 principal 요구가 겹친다.
+### AdminCertificationController
+
+BE `controller/admin/AdminCertificationController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-01 | GET `/api/v1/admin/certifications/requests/all` | 관리자 | `Pageable` | `Page<AdminCertificationRequestResponse>` | `getAllCertificationRequests` / `certification.getAllCertificationRequests` | 제외 |
+| A-ADM-02 | PATCH `/api/v1/admin/certifications/requests/{id}` | 관리자 | `JSON AdminCertificationRequest` | 빈 본문 | `updateCertificationRequest` / `certification.updateCertificationRequest` | 제외 |
+### AdminController
+
+BE `controller/admin/AdminController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-03 | POST `/api/v1/admin/access-token` | 공개→서버 역할 확인 | `JSON LoginRequest` | `String` | `getAccessToken` / — | 제외 |
+### AdminDictionaryController
+
+BE `controller/admin/AdminDictionaryController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-04 | GET `/api/v1/admin/dictionaries/all` | 관리자 | — | `List<DictionarySimpleResponse>` | `getAllConcepts` / `admin.getAllDictionary` | 제외 |
+| A-ADM-05 | POST `/api/v1/admin/dictionaries` | 관리자 | `JSON CreateDictionaryRequest` | 빈 본문 | `createDictionary` / `admin.createDictionary` | 제외 |
+| A-ADM-06 | GET `/api/v1/admin/categories/all` | 관리자 | — | `List<CategoryResponse>` | `getAllCategories` / `admin.getAllCategories` | 제외 |
+| A-ADM-07 | PUT `/api/v1/admin/dictionaries/{id}/relations` | 관리자 | `JSON UpdateRelatedInformationRequest` | 빈 본문 | `updateDictionaryRelations` / `admin.putRelatedInfo` | 제외 |
+| A-ADM-08 | GET `/api/v1/admin/dictionaries/{id}/relatedInfo` | 관리자 | — | `RelatedInformationResponse` | `getRelatedInformation` / `admin.getAllRelatedInfo` | 제외 |
+| A-ADM-09 | POST `/api/v1/admin/dictionaries/comparison` | 관리자 | `JSON DictionaryComparisonCreateRequest` | 빈 본문 | `createDictionaryComparison` / `admin.createDictionaryComparison` | 제외 |
+| A-ADM-10 | GET `/api/v1/admin/dictionaries/comparison/all` | 관리자 | — | `List<admin.dictionary.DictionaryComparisonResponse>` | `getAllDictionaryComparisons` / `admin.getAllDictionaryComparison` | 제외 |
+### AdminLabController
+
+BE `controller/admin/AdminLabController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-11 | GET `/api/v1/admin/labs/sessions` | 관리자 | — | `AdminLabSessionResponse` | `getLabSessionsForAdmin` / `admin.getLabStatistics` | 제외 |
+### AdminNotificationController
+
+BE `controller/admin/AdminNotificationController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-12 | POST `/api/v1/admin/notifications/broadcast` | 관리자 | `JSON BroadcastMessageRequest` | 빈 본문 | `broadcastMessage` / `admin.broadcastMessage` | 제외 |
+### AdminProblemController
+
+BE `controller/admin/AdminProblemController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-13 | POST `/api/v1/admin/problems` | 관리자 | `바인딩 ProblemCreateRequest` | 빈 본문 | `createProblem` / `admin.createProblem` | 제외 |
+| A-ADM-14 | POST `/api/v1/admin/problems/file` | 관리자 | `바인딩 MultipartFile` | 빈 본문 | `createProblemWithFile` / `admin.createProblemWithFile` | 제외 |
+| A-ADM-15 | GET `/api/v1/admin/problems/all` | 관리자 | `Pageable` | `Page<AdminProblemListResponse>` | `getAllProblems` / `admin.getAllProblems` | 제외 |
+| A-ADM-16 | GET `/api/v1/admin/problems/{id}` | 관리자 | — | `AdminProblemDetailResponse` | `getProblemDetail` / `admin.getProblemDetail` | 제외 |
+| A-ADM-17 | PUT `/api/v1/admin/problems/{id}` | 관리자 | `바인딩 ProblemUpdateRequest` | 빈 본문 | `updateProblem` / `admin.updateProblem` | 제외 |
+### AdminProblemRequestController
+
+BE `controller/admin/AdminProblemRequestController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-18 | GET `/api/v1/admin/problem-requests/all` | 관리자 | `Pageable` | `Page<ProblemRequestDetailResponse>` | `getAllProblemRequests` / `admin.getAllProblemRequests` | 제외 |
+### AdminStatisticController
+
+BE `controller/admin/AdminStatisticController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-19 | GET `/api/v1/admin/statistics/all` | 관리자 | — | `AdminStatisticResponse` | `getAdminStatistics` / `admin.getDashboardStatistics` | 제외 |
+| A-ADM-20 | POST `/api/v1/admin/statistics/refresh` | 관리자 | — | 빈 본문 | `forceCreateAdminStatistic` / `admin.refreshStatistics` | 제외 |
+### AdminSupportController
+
+BE `controller/admin/AdminSupportController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-21 | PATCH `/api/v1/admin/supports/{uuid}/process` | 관리자 | `JSON SupportProcessRequest` | 빈 본문 | `processInquiry` / `admin.processInquiry` | 제외 |
+| A-ADM-22 | GET `/api/v1/admin/supports/all` | 관리자 | `Pageable` | `Page<SupportResponse>` | `getAllSupports` / `admin.getAllInquiry` | 제외 |
+### AdminUserController
+
+BE `controller/admin/AdminUserController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-ADM-23 | GET `/api/v1/admin/users/all` | 관리자 | `바인딩 UserSearchCondition + Pageable` | `Page<UserManagementResponse>` | `getUsersForAdmin` / `admin.getAllUsers` | 제외 |
+| A-ADM-24 | PATCH `/api/v1/admin/users/status` | 관리자 | `JSON AdminUserUpdateStatusRequest` | `UserManagementResponse` | `updateUser` / — | 제외 |
+### AuthController
+
+BE `controller/authentication/AuthController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-AUTH-01 | POST `/api/v1/auth/signup` | 공개 | `JSON SignupRequest` | `JwtResponse` 및 Set-Cookie | `signup` / `auth.signup` | 제외 |
+| A-AUTH-02 | POST `/api/v1/auth/login` | 공개 | `JSON LoginRequest` | `JwtResponse` 및 Set-Cookie | `login` / `contexts/authContext.login` | 제외 |
+| A-AUTH-03 | POST `/api/v1/auth/logout` | 회원 | — | 빈 본문 및 쿠키 만료 | `logout` / `contexts/authContext.logout` | 제외 |
+| A-AUTH-04 | POST `/api/v1/auth/reset` | 회원 | `JSON ResetPasswordRequest` | 빈 본문 | `resetPassword` / — | 제외 |
+| A-AUTH-05 | PATCH `/api/v1/auth/withdraw` | 회원 | — | 빈 본문 | `withdraw` / — | 제외 |
+| A-AUTH-06 | POST `/api/v1/auth/reissue` | 공개+쿠키 | `Cookie refresh_token` | `JwtResponse` | `reissueAccessToken` / `instance.reissueAccessToken` | 제외 |
+### CommentController
+
+BE `controller/community/CommentController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-COM-01 | GET `/api/v1/comments/me` | 회원 | `Pageable` | `Page<MyCommentListResponse>` | `getMyComments` / `community.getMyComments` | 그대로 |
+| A-COM-02 | GET `/api/v1/posts/{id}/comments/all` | 회원 | `Pageable` | `Page<CommentDetailResponse>` | `getAllPostComments` / `community.getAllPostComments` | 그대로 |
+| A-COM-03 | POST `/api/v1/posts/{id}/comments` | 회원 | `JSON CommentCreateRequest` | `Long` | `createComment` / `community.createComment` | 그대로 |
+| A-COM-04 | PATCH `/api/v1/posts/{postId}/comments/{commentId}` | 회원 | `query fix:Boolean` | 빈 본문 | `updateComment` / `community.updateComment` | 제외 |
+### PostsController
+
+BE `controller/community/PostsController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-COM-05 | GET `/api/v1/posts` | 회원 | `바인딩 PostSearchCondition + Pageable` | `Page<PostListResponse<PostListData>>` | `getPostList` / `community.getPostList` | 그대로 |
+| A-COM-06 | GET `/api/v1/posts/home` | 공개 | `Pageable` | `List<PostListSimpleResponse>` | `getPostList` / `community.getHomePostList` | 그대로 |
+| A-COM-07 | GET `/api/v1/posts/{id}` | 회원 | — | `PostDetailResponse<PostDetailData>` | `getPost` / `community.getPost` | 그대로 |
+| A-COM-08 | POST `/api/v1/posts` | 회원, 공지 관리자 | `바인딩 PostCreateRequest` | `Long` | `create` / `community.createPost` | 앱 처리 |
+### DictionaryCreateController
+
+BE `controller/dictionary/DictionaryCreateController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-DICT-01 | PUT `/api/v1/dictionaries/{id}/memo` | 회원¹ | `JSON DictionaryMemoPutRequest` | 빈 본문 | `patchUserMemo` / `dictionary.putDictionaryMemo` | 수정 검토 |
+### DictionarySearchController
+
+BE `controller/dictionary/DictionarySearchController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-DICT-02 | GET `/api/v1/dictionaries` | 공개 | `바인딩 DictionarySearchCondition + Pageable` | `Page<DictionaryListResponse>` | `getDictionaries` / `dictionary.getDictionaries` | 그대로 |
+| A-DICT-03 | GET `/api/v1/dictionaries/home` | 공개 | `Pageable` | `Page<DictionaryListSimpleResponse>` | `getRecentDictionaries` / `dictionary.getHomeDictionaries` | 그대로 |
+| A-DICT-04 | GET `/api/v1/dictionaries/{id}` | 공개 | — | `DictionaryDetailResponse<? extends DictionaryDetailData>` | `getDictionary` / `dictionary.getDictionary` | 그대로 |
+| A-DICT-05 | GET `/api/v1/dictionaries/{id}/subcommands/{subcommandId}` | 공개 | — | `SubcommandDetailResponse` | `getSubcommand` / `dictionary.getSubcommand` | 그대로 |
+| A-DICT-06 | GET `/api/v1/dictionaries/memos` | 회원¹ | `Pageable` | `Page<UserMemoResponse>` | `getUserDictionaryMemos` / `dictionary.getAllDictionaryMemos` | 수정 검토 |
+| A-DICT-07 | GET `/api/v1/dictionaries/{id}/memo` | 회원¹ | — | `DictionaryMemoResponse` | `getDictionaryMemo` / `dictionary.getDictionaryMemo` | 수정 검토 |
+| A-DICT-08 | GET `/api/v1/dictionaries/compare` | 공개 | `query leftId:Long, rightId:Long` | `dictionary.DictionaryComparisonResponse` 또는 빈 본문 | `getDictionaryComparison` / `dictionary.getDictionaryComparison` | 그대로 |
+| A-DICT-09 | GET `/api/v1/dictionaries/total/graph` | 공개 | `query dictionaryType:DictionaryType?` | `DictionaryGraphResponse` | `getDictionaryGraphView` / `dictionary.getDictionaryGraph` | 그대로 |
+| A-DICT-10 | GET `/api/v1/dictionaries/total/folder` | 공개 | — | `DictionaryFolderResponse` | `getDictionaryFolderView` / `dictionary.getDictionaryFolder` | 그대로 |
+### EmailController
+
+BE `controller/email/EmailController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-MAIL-01 | POST `/api/v1/email/verify` | 공개 | `JSON EmailVerificationRequest` | 빈 본문 | `verifyEmail` / `email.verifyCode` | 그대로 |
+### EmailSendController
+
+BE `controller/email/EmailSendController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-MAIL-02 | POST `/api/v1/email/send/signup` | 공개 | `JSON EmailSendRequest` | 빈 본문 | `sendVerifyCodeForSignup` / `email.sendMailForSignup, email.sendMailForReset, email.sendMailForWithdraw` | 그대로 |
+| A-MAIL-03 | POST `/api/v1/email/send/reset` | 공개 | `JSON EmailSendRequest` | 빈 본문 | `sendVerifyCodeForResetPassword` / — | 제외 |
+| A-MAIL-04 | POST `/api/v1/email/send/withdraw` | 회원 | `JSON EmailSendRequest` | 빈 본문 | `sendVerifyCodeForWithdraw` / — | 제외 |
+### ExamController
+
+BE `controller/exam/ExamController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-EXAM-01 | GET `/api/v1/exams/all` | 회원 | — | `List<ExamDetailResponse>` | `getAllExams` / `exam.getAllExams` | 그대로 |
+| A-EXAM-02 | GET `/api/v1/exams/all/subjects/all` | 회원 | — | `List<ExamWithSubjectResponse>` | `getAllExamsWithSubjects` / `exam.getAllExamsWithSubjects` | 그대로 |
+| A-EXAM-03 | GET `/api/v1/exams/subjects/all` | 회원 | — | `List<ExamSubjectSimpleResponse>` | `getAllSubjects` / `exam.getAllExamSubjects` | 제외 |
+### ExamPdfController
+
+BE `controller/exam/ExamPdfController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-EXAM-04 | POST `/api/v1/exam-pdfs` | 회원 | `JSON ExamPdfCreateRequest` | `Long` | `createExamPdf` / `exam.createExamPdf` | 그대로 |
+| A-EXAM-05 | GET `/api/v1/exam-pdfs/all` | 회원 | — | `List<ExamPdfResponse>` | `getAllExamPdfs` / `exam.getAllExamPdfs` | 그대로 |
+### ExamSessionController
+
+BE `controller/exam/ExamSessionController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-EXAM-06 | POST `/api/v1/exams/sessions/free` | 회원 | `JSON ExamFreeCreateRequest` | `List<ProblemFreeResponse>` | `freeExam` / `exam.freeExam` | 그대로 |
+| A-EXAM-07 | POST `/api/v1/exams/sessions/mock` | 회원 | `JSON Long` | `Long` | `mockExam` / `exam.mockExam` | 앱 처리 |
+| A-EXAM-08 | GET `/api/v1/exams/sessions/problems/{id}` | 회원 | — | `List<ProblemMockResponse>` | `getExamSessionProblems` / `exam.getExamSessionProblems` | 그대로 |
+| A-EXAM-09 | GET `/api/v1/exams/sessions/{id}` | 회원 | — | `ExamSessionResponse` | `getExamSession` / `exam.getExamSession` | 그대로 |
+| A-EXAM-10 | PATCH `/api/v1/exams/sessions/{id}` | 회원 | `JSON ExamSessionUpdateRequest` | 빈 본문 | `updateExamSession` / `exam.updateExamSession` | 검증 |
+| A-EXAM-11 | PATCH `/api/v1/exams/sessions/{id}/problems/{problemId}` | 회원 | `query optionId:Long` | 빈 본문 | `updateExamSessionProblems` / `exam.updateExamSessionProblems` | 앱 처리 |
+| A-EXAM-12 | PATCH `/api/v1/exams/sessions/{id}/submit` | 회원 | — | 빈 본문 | `submitExamSession` / `exam.submitExamSession` | 검증 |
+| A-EXAM-13 | GET `/api/v1/exams/sessions` | 회원 | `Pageable` | `Page<ExamSessionListResponse>` | `getExamSessions` / `exam.getExamSessions` | 그대로 |
+### FileController
+
+BE `controller/file/FileController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-FILE-01 | GET `/api/v1/posts/{id}/file/download` | 회원 | `query path:String` | `Resource` | `download` / `file.downloadPostFile` | 앱 처리 |
+| A-FILE-02 | GET `/api/v1/exam-pdfs/{id}/file/download` | 회원 | — | `Resource` | `download` / `file.downloadPdfFile` | 앱 처리 |
+### PrivateImageController
+
+BE `controller/file/PrivateImageController.java`. 응답/인가는 [파일 접근 제어 계약](#파일-접근-제어-계약)을 참조한다.
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-MEDIA-01 | GET `/api/v1/media/private/certification/{id}` | 증빙 소유자 또는 관리자 | — | 이미지 `Resource` | `getCertificationImage` / `certification.getCertificationImage` | 앱 처리 |
+| A-MEDIA-02 | POST `/api/v1/supports/{uuid}/image` | 공개+문의 비밀번호 | `JSON SupportSearchRequest` | 이미지 `Resource` | `getSupportImage` / `support.getSupportImage` | 앱 처리 |
+| A-MEDIA-03 | GET `/api/v1/media/private/problem-request/{id}` | 요청자 또는 자격 인증 회원 | — | 이미지 `Resource` | `getProblemRequestImage` / `problemRequest.getProblemRequestImage` | 제외 |
+| A-MEDIA-04 | GET `/api/v1/admin/supports/{uuid}/image` | 관리자 | — | 이미지 `Resource` | `getAdminSupportImage` / `admin.getAdminSupportImage` | 제외 |
+
+### LabController
+
+BE `controller/lab/LabController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-LAB-01 | GET `/api/v1/labs/capacity` | 회원 | — | `LabCapacityResponse` | `remain` / `lab.getLabCapacity` | 제외 |
+| A-LAB-02 | GET `/api/v1/labs/config` | 회원 | — | `LabConfigResponse` | `getConfig` / `lab.getLabConfig` | 제외 |
+### LabSessionController
+
+BE `controller/lab/LabSessionController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-LAB-03 | POST `/api/v1/labs/sessions/me` | 회원 | `JSON LabStartRequest` | `LabSessionResponse` | `start` / `lab.startLabSession` | 제외 |
+| A-LAB-04 | GET `/api/v1/labs/sessions/me` | 회원 | — | `LabSessionResponse` | `status` / `lab.getLabSession` | 제외 |
+| A-LAB-05 | DELETE `/api/v1/labs/sessions/me` | 회원 | — | `String` | `stop` / `lab.stopLabSession` | 제외 |
+| A-LAB-06 | POST `/api/v1/labs/sessions/me/ticket` | 회원 | — | `LabTicketResponse` | `issueTicket` / `lab.issueLabTicket` | 제외 |
+### LabUsageController
+
+BE `controller/lab/LabUsageController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-LAB-07 | GET `/api/v1/labs/usages/active` | 회원 | — | `LabUsageResponse` | `getActiveUsage` / — | 제외 |
+| A-LAB-08 | GET `/api/v1/labs/usages/all` | 회원 | — | `List<LabUsageResponse>` | `getAllUsages` / — | 제외 |
+### NotificationController
+
+BE `controller/notification/NotificationController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-NOTE-01 | GET `/api/v1/notifications/all` | 회원 | — | `List<NotificationResponse>` | `getAllNotifications` / `notification.getAllMyNotification` | 그대로 |
+| A-NOTE-02 | PATCH `/api/v1/notifications/read/{id}` | 회원 | — | 빈 본문 | `readNotification` / `notification.readNotification` | 검증 |
+| A-NOTE-03 | PATCH `/api/v1/notifications/read/all` | 회원 | — | 빈 본문 | `readAllNotifications` / `notification.readAllNotifications` | 그대로 |
+### ProblemBookmarkController
+
+BE `controller/problem/ProblemBookmarkController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-PROB-01 | POST `/api/v1/problems/{id}/bookmarks` | 회원 | — | 빈 본문 | `addProblemBookmarkToUser` / `problem.addProblemBookmarkToUser` | 그대로 |
+| A-PROB-02 | GET `/api/v1/problems/bookmarks/all` | 회원 | — | `List<ProblemBookmarkListResponse>` | `getAllProblemBookmarks` / `problem.getAllProblemBookmarks` | 그대로 |
+| A-PROB-03 | GET `/api/v1/problems/bookmarks/{id}` | 회원 | — | `ProblemBookmarkResponse` | `getProblemBookmark` / `problem.getProblemBookmark` | 그대로 |
+| A-PROB-04 | DELETE `/api/v1/problems/bookmarks` | 회원 | `JSON ProblemBookmarkDeleteRequest` | 빈 본문 | `deleteProblemBookmark` / `problem.deleteProblemBookmark` | 앱 처리 |
+### ProblemJudgementController
+
+BE `controller/problem/ProblemJudgementController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-PROB-05 | GET `/api/v1/problems/request/{requestId}/judgements/all` | 작성자 | — | `List<ProblemJudgementSimpleResponse>` | `getAllJudgements` / `problemJudge.getAllJudgements` | 그대로 |
+| A-PROB-06 | POST `/api/v1/problems/request/{requestId}/judgements` | 인증 회원 | `JSON ProblemJudgementCreateRequest` | 빈 본문 | `addJudgement` / `problemJudge.addJudgement` | 그대로 |
+### ProblemOptionController
+
+BE `controller/problem/ProblemOptionController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-PROB-07 | GET `/api/v1/problems/{id}/options/all` | 회원 | — | `List<ProblemOptionResponse>` | `getAllProblemOptions` / — | 제외 |
+### ProblemRequestController
+
+BE `controller/problem/ProblemRequestController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-PROB-08 | GET `/api/v1/problems/request/me` | 회원 | `Pageable` | `Page<ProblemRequestListResponse>` | `getMyProblemRequest` / `problemRequest.getMyProblemRequest` | 그대로 |
+| A-PROB-09 | GET `/api/v1/problems/request/judgable` | 인증 회원 | `Pageable` | `Page<ProblemRequestListResponse>` | `getJudgableProblemRequest` / `problemRequest.getJudgableProblemRequest` | 그대로 |
+| A-PROB-10 | GET `/api/v1/problems/request/{id}` | 작성자/인증 회원 | — | `ProblemRequestDetailResponse` | `getProblemRequest` / `problemRequest.getProblemRequest` | 그대로 |
+| A-PROB-11 | POST `/api/v1/problems/request` | 회원 | `바인딩 ProblemRequestCreateRequest` | 빈 본문 | `createProblemRequest` / `problemRequest.createProblemRequest` | 앱 처리 |
+### ProblemWrongController
+
+BE `controller/problem/ProblemWrongController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-PROB-12 | GET `/api/v1/problems/wrong/recommend` | 회원 | `query size:Integer` | `List<ProblemWrongListResponse>` | `getRecommendProblemWrongList` / `problem.getRecommendProblemWrongList` | 그대로 |
+| A-PROB-13 | GET `/api/v1/problems/wrong` | 회원 | `Pageable` | `Page<ProblemWrongListResponse>` | `getProblemWrongList` / `problem.getAllProblemWrongs` | 그대로 |
+| A-PROB-14 | GET `/api/v1/problems/wrong/{id}` | 회원 | — | `ProblemWrongDetailResponse` | `getProblemWrongListById` / — | 제외 |
+| A-PROB-15 | GET `/api/v1/problems/wrong/review` | 회원 | `query ids:List<Long>` | `List<ProblemReviewResponse>` | `getProblemWrongListReview` / `problem.getProblemWrongListReview` | 앱 처리 |
+### SearchController
+
+BE `controller/search/SearchController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-SEARCH-01 | GET `/api/v1/search/all` | 공개 | `query keyword:String + Pageable` | `SearchResponse` | `search` / — | 제외 |
+| A-SEARCH-02 | GET `/api/v1/search/dictionaries` | 공개 | `query keyword:String + Pageable` | `Page<DictionaryListResponse>` | `searchDictionaries` / `search.searchDictionaries` | 그대로 |
+| A-SEARCH-03 | GET `/api/v1/search/posts` | 공개 | `query keyword:String + Pageable` | `Page<PostListResponse>` | `searchPosts` / `search.searchPosts` | 그대로 |
+### StatisticController
+
+BE `controller/statistic/StatisticController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-STAT-01 | GET `/api/v1/statistics/home` | 공개 | — | `HomeStatisticResponse` | `getHomeStatistics` / `statistic.getHomeStatistics` | 그대로 |
+### SupportController
+
+BE `controller/support/SupportController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-SUP-01 | POST `/api/v1/supports` | 공개 | `바인딩 SupportCreateRequest` | 빈 본문 | `createInquiry` / `support.createInquiry` | 앱 처리 |
+| A-SUP-02 | POST `/api/v1/supports/{uuid}` | 공개+문의 비밀번호 | `JSON SupportSearchRequest` | `SupportResponse` | `getSupport` / `support.getInquiry` | 앱 처리 |
+### UserCertificationController
+
+BE `controller/user/UserCertificationController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-USER-01 | GET `/api/v1/users/certifications/requests/all` | 회원 | — | `List<UserCertificationRequestResponse>` | `getAllCertificationRequests` / `certification.getMyCertificationRequests` | 그대로 |
+| A-USER-02 | POST `/api/v1/users/certifications` | 회원 | `바인딩 UserCertificationRequestRequest` | 빈 본문 | `createCertificationRequest` / `certification.createCertificationRequest` | 앱 처리 |
+| A-USER-03 | GET `/api/v1/users/certifications/all` | 회원 | — | `List<UserCertificationResponse>` | `getMyCertifications` / `certification.getMyCertifications` | 그대로 |
+### UserController
+
+BE `controller/user/UserController.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-USER-04 | GET `/api/v1/users/me` | 회원 | — | `MeResponse` | `getCurrentUser` / `user.getMyInfo` | 그대로 |
+| A-USER-05 | PATCH `/api/v1/users/profile` | 회원 | `바인딩 ProfileUpdateRequest` | `MeResponse` | `patchProfileInfo` / `user.updateProfile` | 앱 처리 |
+| A-USER-06 | GET `/api/v1/users/me/statistics` | 회원 | — | `MeStatisticResponse` | `getDashboardStatistics` / `user.getMyStatistic` | 그대로 |
+| A-USER-07 | GET `/api/v1/users/profile/statistics` | 회원 | — | `ProfileStatisticResponse` | `getProfileStatistics` / `user.getProfileStatistic` | 그대로 |
+| A-USER-08 | GET `/api/v1/users/record/statistics` | 회원 | — | `RecordStatisticResponse` | `getRecordStatistics` / `user.getRecordStatistic` | 그대로 |
+| A-USER-09 | PATCH `/api/v1/users/target` | 회원 | `JSON TargetUpdateRequest` | 빈 본문 | `updateTarget` / `user.updateTarget` | 그대로 |
+### WebSocketConfig
+
+BE `config/WebSocketConfig.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-LAB-09 | WS `/ws/lab` | 공개 업그레이드 + Lab 접근 검사 | 설정 기반 handshake | `LabHandshakeInterceptor → LabWebSocketHandler` | `lab/terminalConnection.js` | 제외 |
+### WebConfig
+
+BE `config/WebConfig.java`
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-FILE-03 | GET `/images/**` | 공개 | — | `공용 업로드 루트 Resource` | `common/image·profile` | 그대로 |
+
+A-FILE-04는 삭제된 `/files/**` 정적 매핑의 이전 ID다. 현재 엔드포인트 집계에서 제외한다.
+## DTO 필드 참조
+
+아래는 `model/<경로>.java`에서 선언이 확인된 필드다. `Long` ID를 JS 숫자로 받으면 안전 정수 범위를 확인한다. 날짜 타입의 null 여부와 날짜 오프셋은 실제 JSON fixture에서 확인하고 가공 시점을 화면과 분리한다. 열거형은 같은 이름의 BE `domain/` 정의를 따르고, 표의 공용 제네릭 `data`는 서버 전략에 따라 타입이 달라진다.
+
+### dictionary DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/dictionary/CreateArgumentRequest` | `name:String; description:String; constraints:String; valueType:ValueType; referenceId:Long; sequence:Integer` |
+| `admin/dictionary/CreateDictionaryRequest` | `topic:String; summary:String; content:String; dictionaryType:DictionaryType; examples:List<CreateExampleRequest>; categories:List<Long>; relations:List<Long>; tags:List<String>; syntax:List<String>; subcommands:List<CreateSubcommandRequest>; options:List<CreateOptionRequest>; arguments:List<CreateArgumentRequest>; path:String; format:String; fileFormatDescriptions:List<CreateFileFormatDescriptionRequest>` |
+| `admin/dictionary/CreateExampleRequest` | `content:String; description:String` |
+| `admin/dictionary/CreateFileFormatDescriptionRequest` | `name:String; description:String; position:Integer` |
+| `admin/dictionary/CreateOptionRequest` | `name:String; longName:String; description:String; referenceId:Long` |
+| `admin/dictionary/CreateSubcommandRequest` | `name:String; description:String; syntax:String; subcommandOptions:List<CreateOptionRequest>; subcommandArguments:List<CreateArgumentRequest>` |
+| `admin/dictionary/DictionaryComparisonCreateRequest` | `leftId:Long; rightId:Long; content:String` |
+| `admin/dictionary/DictionaryComparisonResponse` | `id:Long; first:DictionarySimpleResponse; second:DictionarySimpleResponse` |
+| `admin/dictionary/DictionarySimpleResponse` | `id:Long; topic:String; type:DictionaryType` |
+| `admin/dictionary/RelatedInformationResponse` | `categories:List<CategoryResponse>; relations:List<DictionaryRelationResponse>; tags:List<TagResponse>` |
+| `admin/dictionary/UpdateRelatedInformationRequest` | `categories:List<Long>; relations:List<Long>; tags:List<String>` |
+| `dictionary/CategoryResponse` | `id:Long; code:String` |
+| `dictionary/DictionaryComparisonResponse` | `leftId:Long; rightId:Long; content:String` |
+| `dictionary/DictionaryDetailResponse` | `id:Long; topic:String; summary:String; content:String; type:DictionaryType; updatedAt:LocalDateTime; examples:List<DictionaryExampleResponse>; relations:List<DictionaryRelationResponse>; tags:List<TagResponse>; data:T` |
+| `dictionary/DictionaryExampleResponse` | `id:Long; content:String; description:String` |
+| `dictionary/DictionaryListResponse` | `id:Long; topic:String; summary:String; type:DictionaryType; tags:List<TagResponse>; categories:List<CategoryResponse>` |
+| `dictionary/DictionaryListSimpleResponse` | `id:Long; topic:String; summary:String; type:DictionaryType; updatedAt:LocalDateTime` |
+| `dictionary/DictionaryMemoPutRequest` | `content:String` |
+| `dictionary/DictionaryMemoResponse` | `id:Long; content:String` |
+| `dictionary/DictionaryRelationResponse` | `id:Long; topic:String; type:DictionaryType` |
+| `dictionary/DictionarySearchCondition` | `code:String; type:DictionaryType; keyword:String; tagId:Long` |
+| `dictionary/UserMemoResponse` | `id:Long; content:String; updatedAt:LocalDateTime; dictionaryId:Long; topic:String; type:DictionaryType` |
+
+### lab DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/lab/AdminLabSessionResponse` | `max:int; current:int; available:int; labSessionResponses:List<LabSessionResponse>` |
+| `lab/LabCapacityResponse` | `max:int; current:int; available:int` |
+| `lab/LabConfigResponse` | `defaultEnvironment:String; defaultSpec:String; environments:List<LabEnvironmentResponse>; specs:List<LabSpecResponse>` |
+| `lab/LabEnvironmentResponse` | `key:String; label:String; distribution:String; version:String; packageSet:String; shell:String; enabled:boolean; displayOrder:int` |
+| `lab/LabSessionResponse` | `id:long; containerId:String; status:LabSessionStatus; useCnt:Integer; environmentKey:String; specKey:String; startedAt:LocalDateTime; expiresAt:LocalDateTime; createdAt:LocalDateTime; updatedAt:LocalDateTime` |
+| `lab/LabSpecResponse` | `key:String; label:String; cpu:BigDecimal; memoryMib:long; diskMib:long; pidsLimit:long; enabled:boolean; displayOrder:int` |
+| `lab/LabStartRequest` | `environment:String; spec:String` |
+| `lab/LabTicketResponse` | `ticket:String` |
+| `lab/LabUsageResponse` | `id:Long; startedAt:LocalDateTime; expiresAt:LocalDateTime; endedAt:LocalDateTime; environment:String; spec:String; image:String; cpu:BigDecimal; memoryMib:Long; pidsLimit:Long; shell:String; diskMib:Long` |
+
+### notification DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/notification/BroadcastMessageRequest` | `message:String` |
+| `notification/NotificationResponse` | `id:Long; title:String; content:String; type:NotificationType; targetId:Long; isRead:Boolean; createdAt:LocalDateTime; updatedAt:LocalDateTime` |
+
+### problem DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/problem/AdminProblemDetailResponse` | `id:Long; question:String; explanation:String; type:ProblemType; solvedCnt:Long; correctCnt:Long; imageUrl:String; sourceCode:String; language:Language; options:List<ProblemOptionResponse>; answer:ProblemAnswerResponse; subjects:List<ExamSubjectSimpleResponse>` |
+| `admin/problem/AdminProblemListResponse` | `id:Long; question:String; type:ProblemType; solvedCnt:Long; correctCnt:Long; existImage:Boolean; existSourceCode:Boolean` |
+| `problem/ProblemAnswerResponse` | `id:Long; answerId:Long; shorts:List<ProblemAnswerShortResponse>` |
+| `problem/ProblemAnswerShortCreateRequest` | `answer:String; ignoreCase:Boolean; type:ShortAnswerType` |
+| `problem/ProblemAnswerShortResponse` | `id:Long; answer:String; type:ShortAnswerType; ignoreCase:Boolean` |
+| `problem/ProblemAnswerShortUpdateRequest` | `answer:String; ignoreCase:Boolean; type:ShortAnswerType` |
+| `problem/ProblemBookmarkDeleteRequest` | `ids:List<Long>` |
+| `problem/ProblemBookmarkListResponse` | `id:Long; problemId:Long; question:String; createdAt:LocalDateTime` |
+| `problem/ProblemBookmarkResponse` | `id:Long; memo:String; problem:ProblemViewResponse` |
+| `problem/ProblemCreateRequest` | `question:String; explanation:String; file:MultipartFile; sourceCode:String; language:Language; type:ProblemType; examSubjectIds:List<Long>; tags:List<String>; options:List<ProblemOptionCreateRequest>; shorts:List<ProblemAnswerShortCreateRequest>` |
+| `problem/ProblemFreeResponse` | `id:Long; question:String; explanation:String; type:ProblemType; solvedCnt:Long; correctCnt:Long; imageUrl:String; sourceCode:String; language:Language; options:List<ProblemOptionResponse>; answer:ProblemAnswerResponse` |
+| `problem/ProblemMockResponse` | `id:Long; question:String; type:ProblemType; imageUrl:String; sourceCode:String; language:Language; selectedOptionId:Long; options:List<ProblemOptionResponse>; subject:String` |
+| `problem/ProblemOptionCreateRequest` | `content:String; isAnswer:Boolean` |
+| `problem/ProblemOptionResponse` | `id:Long; content:String` |
+| `problem/ProblemOptionUpdateRequest` | `id:Long; content:String; isAnswer:Boolean` |
+| `problem/ProblemRequestDetailResponse` | `id:Long; title:String; createdAt:LocalDateTime; status:ProblemRequestStatus; isJudged:Boolean; nickname:String; question:String; explanation:String; imageUrl:String; sourceCode:String; language:Language; type:ProblemType; subjects:List<ExamSubjectSimpleResponse>; options:List<ProblemOptionResponse>; answer:ProblemAnswerResponse; judges:List<ProblemJudgementDetailResponse>` |
+| `problem/ProblemRequestListResponse` | `id:Long; title:String; createdAt:LocalDateTime; status:ProblemRequestStatus; judges:List<Boolean>` |
+| `problem/ProblemReviewResponse` | `id:Long; memo:String; wrongCnt:Long; problem:ProblemFreeResponse; histories:List<ExamSessionProblemResponse>; tags:List<TagResponse>` |
+| `problem/ProblemUpdateRequest` | `type:ProblemType; question:String; explanation:String; sourceCode:String; file:MultipartFile; removeImage:Boolean; examSubjectIds:List<Long>; options:List<ProblemOptionUpdateRequest>; shorts:List<ProblemAnswerShortUpdateRequest>` |
+| `problem/ProblemViewResponse` | `id:Long; question:String; type:ProblemType; imageUrl:String; sourceCode:String; language:Language; options:List<ProblemOptionResponse>` |
+| `problem/ProblemWrongDetailResponse` | `id:Long; wrongCnt:Long; memo:String; problem:ProblemFreeResponse; selectOptionIds:List<Long>` |
+| `problem/ProblemWrongListResponse` | `id:Long; question:String; wrongCnt:Long; type:ProblemType; updatedAt:LocalDateTime` |
+
+### statistic DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/statistic/AdminStatisticResponse` | `totalUser:Long; activeUser:Long; inactiveUser:Long; banUser:Long; withdrawnUser:Long; certifiedUser:Long; problemRequest:Long; certificationRequest:Long; inquiry:Long` |
+| `statistic/HomeStatisticResponse` | `concept:StatisticResponse; command:StatisticResponse; file:StatisticResponse; problem:StatisticResponse; exam:StatisticResponse; lab:StatisticResponse; updatedAt:LocalDateTime` |
+| `statistic/StatisticResponse` | `id:Long; name:String; value:Long; createdAt:LocalDateTime` |
+
+### support DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/support/SupportProcessRequest` | `reply:String` |
+| `support/SupportCreateRequest` | `email:String; password:String; title:String; content:String; image:MultipartFile; type:SupportType` |
+| `support/SupportResponse` | `id:String; email:String; title:String; content:String; imageUrl:String; type:SupportType; status:SupportStatus; createdAt:LocalDateTime; updatedAt:LocalDateTime; processorName:String; reply:String` |
+| `support/SupportSearchRequest` | `password:String` |
+
+### user DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `admin/user/AdminCertificationRequest` | `status:CertificationStatus; reason:String` |
+| `admin/user/AdminCertificationRequestResponse` | `id:Long; userId:Long; username:String; certification:Certification; imageUrl:String; reason:String; status:CertificationStatus; createdAt:LocalDateTime; updatedAt:LocalDateTime; admin:AdminResponse` |
+| `admin/user/AdminResponse` | `id:Long; nickname:String; email:String` |
+| `admin/user/AdminUserUpdateStatusRequest` | `status:UserStatus` |
+| `admin/user/UserManagementResponse` | `id:Long; nickname:String; email:String; profileUrl:String; lastLoginAt:LocalDateTime; createdAt:LocalDateTime; status:UserStatus; role:Role; certificated:Boolean; withdrawnAt:LocalDateTime; introduce:String` |
+| `admin/user/UserSearchCondition` | `certificated:Boolean; status:UserStatus; nickname:String` |
+| `user/MeResponse` | `userId:Long; nickname:String; role:Role; certificated:Boolean; profileUrl:String; email:String; introduce:String` |
+| `user/MeStatisticResponse` | `solveCnt:Long; wrongCnt:Long; memoCnt:Long; requireCnt:Long; problemCnt:Long; commentCnt:Long; labUseCnt:Long` |
+| `user/ProfileStatisticResponse` | `totalSolveCnt:Long; increaseSolveCnt:Long; totalCorrectRate:String; latestCorrectRate:String; totalExamSession:Long; latestExamSessionScore:String; totalStudyDay:Long; thisMonthStudyDay:Long` |
+| `user/ProfileUpdateRequest` | `nickname:String; introduce:String; file:MultipartFile; changeProfile:Boolean` |
+| `user/RecordStatisticResponse` | `consecutiveDay:Integer; studyMaps:Boolean[]; targetCnt:Integer; currentCnt:Integer` |
+| `user/TargetUpdateRequest` | `value:Integer` |
+| `user/UserCertificationRequestRequest` | `certification:Certification; file:MultipartFile` |
+| `user/UserCertificationRequestResponse` | `id:Long; certification:Certification; imageUrl:String; reason:String; status:CertificationStatus; createdAt:LocalDateTime; updatedAt:LocalDateTime` |
+| `user/UserCertificationResponse` | `certification:String` |
+
+### authentication DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `authentication/EmailSendRequest` | `email:String` |
+| `authentication/JwtResponse` | `token:String` |
+| `authentication/LoginRequest` | `email:String; password:String` |
+| `authentication/ResetPasswordRequest` | `email:String; password:String; confirmPassword:String` |
+| `authentication/SignupRequest` | `email:String; password:String; confirmPassword:String; nickname:String` |
+
+### community DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `community/CommentCreateRequest` | `content:String` |
+| `community/CommentDetailResponse` | `id:Long; content:String; nickname:String; profileUrl:String; fixed:Boolean; createdAt:LocalDateTime; updatedAt:LocalDateTime` |
+| `community/MyCommentListResponse` | `id:Long; content:String; createdAt:LocalDateTime; postId:Long; title:String` |
+| `community/PostCreateRequest` | `type:PostType; announcementType:AnnouncementType; fixed:Boolean; title:String; content:String; file:MultipartFile` |
+| `community/PostDetailResponse` | `id:Long; nickname:String; title:String; content:String; fileUrl:String; viewCnt:Long; createdAt:LocalDateTime; mine:boolean; data:T` |
+| `community/PostListResponse` | `id:Long; nickname:String; title:String; content:String; viewCnt:Long; createdAt:LocalDateTime; hasFile:boolean; data:T` |
+| `community/PostListSimpleResponse` | `id:Long; postType:PostType; title:String` |
+| `community/PostSearchCondition` | `userId:Long; type:PostType; keyword:String` |
+
+### command DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `dictionary/command/SubcommandDetailResponse` | `syntax:String; arguments:List<SubcommandArgumentResponse>; options:List<SubcommandOptionResponse>` |
+
+### folder DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `dictionary/folder/DictionaryFolderNodeResponse` | `id:Long; name:String; path:String; summary:String; type:FileNodeType; children:List<DictionaryFolderNodeResponse>` |
+| `dictionary/folder/DictionaryFolderResponse` | `roots:List<DictionaryFolderNodeResponse>` |
+
+### graph DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `dictionary/graph/DictionaryGraphLinkResponse` | `source:Long; target:Long` |
+| `dictionary/graph/DictionaryGraphNodeResponse` | `id:Long; topic:String; dictionaryType:DictionaryType` |
+| `dictionary/graph/DictionaryGraphResponse` | `nodes:List<DictionaryGraphNodeResponse>; links:List<DictionaryGraphLinkResponse>` |
+
+### email DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `email/EmailVerificationRequest` | `email:String; code:String; purpose:EmailPurpose` |
+
+### exam DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `exam/ExamDetailResponse` | `id:Long; title:String; description:String; duration:Integer; cutoff:Integer; problemCnt:Integer; isEligible:Boolean` |
+| `exam/ExamFreeCreateRequest` | `scope:ExamFreeScope; type:ProblemType; ids:List<Long>; count:Integer` |
+| `exam/ExamPdfCreateRequest` | `id:Long; scope:ExamFreeScope; type:ProblemType; ids:List<Long>; count:Integer; problemWrongIds:List<Long>; examPdfType:ExamPdfType` |
+| `exam/ExamPdfResponse` | `id:Long; name:String; createdAt:LocalDateTime` |
+| `exam/ExamSessionListResponse` | `id:Long; exam:String; startAt:LocalDateTime; endAt:LocalDateTime; expiresAt:LocalDateTime; updatedAt:LocalDateTime; status:ExamSessionStatus; correctAnswerCnt:Integer; wrongAnswerCnt:Integer; lastingSecond:Integer` |
+| `exam/ExamSessionProblemResponse` | `id:Long; createdAt:LocalDateTime; selectOptionId:Long` |
+| `exam/ExamSessionResponse` | `id:Long; exam:String; problemCnt:Integer; duration:Integer; startAt:LocalDateTime; endAt:LocalDateTime; expiresAt:LocalDateTime; lastingSecond:Integer; status:ExamSessionStatus` |
+| `exam/ExamSessionUpdateRequest` | `status:ExamSessionStatus; amount:Integer` |
+| `exam/ExamSimpleResponse` | `id:Long; title:String; isEligible:Boolean` |
+| `exam/ExamSubjectSimpleResponse` | `id:Long; subject:String; code:ExamSubjectCode` |
+| `exam/ExamWithSubjectResponse` | `exam:ExamSimpleResponse; subjects:List<ExamSubjectSimpleResponse>` |
+
+### problemJudgement DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `problemJudgement/ProblemJudgementCreateRequest` | `judge:Boolean; reason:String` |
+| `problemJudgement/ProblemJudgementDetailResponse` | `id:Long; judgeId:Long; judgeNickname:String; judge:Boolean; reason:String; createdAt:LocalDateTime` |
+| `problemJudgement/ProblemJudgementSimpleResponse` | `id:Long; judge:Boolean; reason:String; createdAt:LocalDateTime` |
+
+### problemRequest DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `problemRequest/ProblemRequestCreateRequest` | `title:String; question:String; type:ProblemType; options:List<ProblemOptionCreateRequest>; shortAnswers:List<ProblemAnswerShortCreateRequest>; image:MultipartFile; sourceCode:String; language:Language; explanation:String; subjects:List<Long>` |
+
+### search DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `search/SearchResponse` | `dictionaries:Page<DictionaryListSimpleResponse>; posts:Page<PostListResponse>` |
+
+### tag DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `tag/TagResponse` | `id:Long; name:String` |
+## FE와 BE 불일치 및 미연결 진입점
+
+| 구분 | 확인한 근거 | 처리 |
+| --- | --- | --- |
+| 공개 패턴과 principal | A-DICT-01/06/07은 `SecurityConstant.PERMIT_ENDPOINTS` 패턴에 포함되고 Controller에서 인증 principal을 읽는다 | 앱에서 회원 세션을 먼저 요구. 서버 공개 매처의 메서드 범위 및 오류는 격리된 BE 검증과 별도 검토 |
+| 건의/신고 | FE `constants/communityWriteBoard.js`는 `SUGGESTION`, BE `domain/community/PostType.java`와 ComplaintCreateStrategy는 `COMPLAINT` | A-COM-08 클라이언트 매핑 수정으로 수용. 기존 웹은 현 상태 기록 |
+| 댓글 고정 | A-COM-04는 query `fix`, FE `community.updateComment`는 `params`를 PATCH 본문에 전달하고 UI 호출처는 발견되지 않음 | 포팅 범위 제외 |
+| 회원 속성 | A-USER-04/05는 `userId`, `certificated`. 알림 효과는 `user?.id`, 프로필 분기에는 `profile.isCertified`도 존재 | 앱 adapter 및 권한 체크는 서버 필드 사용. 알림·배지·심사 화면 동기화 검증 |
+| 직접 호출 없음 | A-ADM-03/24, A-AUTH-04/05, A-MAIL-03/04, A-LAB-07/08, A-PROB-07/14, A-SEARCH-01 | 기존 사용자 화면 집계 제외. A-EXAM-03은 웹 관리자 화면 호출만 확인. 출제 과목은 현재 FE 상수이며 앱은 A-EXAM-02의 식별자와 동기화 |
+| 가입 외 이메일 wrapper | `email.sendMailForReset` 및 `sendMailForWithdraw` 두 함수 모두 가입 경로로 연결되고 호출처 없음. 서버 A-AUTH-04와 A-MAIL-04는 공개 허용 목록 밖 | 재설정/탈퇴는 앱 출시 요구와 함께 사용자 결정 항목. 이메일 DTO와 인증 규칙 별도 검토 |
+| 존재하지 않는 FE 후보 | `reference.getReferences`는 `/api/v1/references/{referenceId}`, `ReferenceController`는 빈 `/references` 선언. 참조 필드는 사전 데이터 구성에 포함 | 호출 없는 wrapper이며 실제 API 수 집계 제외. 사전 인자에서 별도 API를 가정하지 않음 |
+| 폴더 요청 | `dictionary.getDictionaryFolder`가 dictionaryType 매개변수를 만들지만 BE A-DICT-10은 입력 없음. 파일 트리는 FILE 유형 기반 | 앱에서 파라미터 없이 파일 전체 보기에서만 호출 |
+| 모의시험 출발/도착 | A-EXAM-01의 `isEligible`은 Exam 데이터로 매핑. `ExamMockCreateFlow`는 사용자 자격에 따른 새 조건을 검사하지 않음. A-EXAM-09는 개별 점수·정답 목록을 반환하지 않음 | 비활성 시험을 UI에서 구분. 서버 요구 여부 및 결과 화면 범위는 사용자 검토 |
+| 날짜 | `application.properties`의 JDBC/Jackson 설정은 Asia/Seoul. `LocalDateTime.now()`, `LocalDate.now()`의 실제 서버 JVM 기본 시간대는 배포에서 별도 검증 | offset 없는 서버 일시를 기기 시간대로 직접 해석하지 않는다. 타입/UTC 변환을 단일 계층에서 처리하고 타임존과 주간 목표 테스트 |
+| 알림 payload | `listener/NotificationEventListener.java`가 가입·출제·댓글·문의·인증·PDF 등 도메인 이벤트를 처리하고 NotificationResponse가 알림 DTO를 구성. FE는 시간·읽음·목록을 표시하고 클릭으로 읽음을 처리 | 시스템 푸시는 별개. 알림 표시에 존재하는 targetId만으로 다른 화면 이동을 자동화하지 않음 |
+| 성공·오류와 중복 | 공통 idempotency 키나 전역 성공 envelope가 확인되지 않는다. 그룹별 API는 DTO 혹은 빈 본문 등으로 응답 | 조회만 보수적으로 재시도. 제출·생성·메일·업로드는 요청 결과가 불명확하면 관련 목록 조회 또는 사용자 확인 |
+
+## 파일, 이미지 및 민감자료
+
+**확인** `application.properties`는 단일 파일과 multipart 요청 모두 5MB 한도다. `service/image/ImageService.java`는 JPEG/PNG/WEBP/GIF, `service/file/FileService.java`의 게시글 첨부는 여기에 PDF/ZIP/plain text를 허용한다. `util/FileUtil.java`는 `profile`, `problem`, `post`, `problem-request`를 공개 루트, `certification`, `support`, `pdf`를 비공개 루트로 분류한다. `config/WebConfig.java`는 `/images/**`만 공개 루트에 매핑한다. 절대·비정규 경로와 지정 루트 밖 경로를 거절한다. `flow/file/FileDownloadFlow.java`는 게시글 첨부의 DB 저장 경로와 요청 참조를 비교하고, PDF는 소유자를 확인한다. 기존 예시 파일은 마이그레이션하지 않기로 했으며 비공개 조회에 실패하면 기존 공개 URL을 재요청하지 않는다. `FileController`는 octet-stream 및 UTF-8 attachment filename을 보낸다. 시험지 생성은 사용자 하루 10개 제한, `scheduler/ExamPdfScheduler.java`는 7일 기준 삭제/만료 알림을 스케줄한다.
+
+**제안, R-INT-03 (P1)** `expo-image-picker`/DocumentPicker로 파일 메타데이터와 URI를 만든다. 총 전송 크기에 multipart 오버헤드가 들어가며 5MB 파일 자체만으로 허용을 판단하지 않는다. iOS HEIC, Android content URI, 정확한 MIME, 필요한 경우 사용자가 동의한 변환을 검증한다. `FormData`에 파일 이름과 MIME을 지정하고 네트워크 adapter가 boundary를 생성하게 한다. 출제 nested 필드 `subjects[i]`, `options[i].content`, `options[i].isAnswer`, `shortAnswers[i].{answer,ignoreCase,type}`를 유지한다. 프로필은 변경 여부와 파일을 함께 보낸다. `@ModelAttribute` 네이티브 POST/PATCH 바인딩을 mock 및 격리 BE에서 확인한다. [Expo ImagePicker SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/imagepicker/), [Expo DocumentPicker SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/document-picker/)
+
+다운로드에서 `URL.createObjectURL`과 DOM 링크를 네이티브 파일 저장/공유로 전환한다. A-FILE-01/02에 현재 세션 Bearer를 붙여 전용 캐시 파일에 스트리밍하거나 저장한다. 상태·헤더 확인 후 사용자 제공 파일명에서 경로 구분자를 제거하고, 중복명과 취소·만료·부분 파일을 처리한다. 사용자 동작으로 시스템 열기 또는 공유를 제공한다. 로그인 세션에 결합된 임시 파일은 로그아웃/계정 전환에서 정리한다. 공개 이미지와 비공개 다운로드는 URL/캐시 정책을 구분한다. [Expo FileSystem SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/filesystem/), [Expo Sharing SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/sharing/)
+
+알림 소유권과 민감 파일의 위험 판정·출시 조건은 [조기 보강](#기존-보안-재검증과-조기-보강)에 둔다.
+
+## 신규 API 및 기존 API 보강 설계
+
+미구현 신규 설계 엔드포인트는 활성 매핑 114개 집계 밖에 있다. 서버 구현 착수는 사용자 지시 이후이며 범위와 출시 검증은 [ROADMAP](05-ROADMAP.md)을 따른다.
+
+| 항목 | 최종 설계 상태 | 기존 웹 계약 |
+| --- | --- | --- |
+| B-01 | 모바일 전용 인증 확정. A-MOB-01–04 개발 | A-AUTH-01–03, A-AUTH-06의 웹 DTO·쿠키·경로 유지 |
+| B-02 | 모의시험 시간·동시성의 격리 검증을 유지. 필요할 때 서버 기준 경과/버전·상태 계약을 별도 승인 | 신규 결과 API와 연결하지 않는다. 기존 A-EXAM-08–13 유지 |
+| B-03 | 사용자 BE 변경으로 A-NOTE-02 소유자 검사 구현 | 정상 200 빈 본문 유지. 타인 403 `NOT_002`, 미존재 404. 격리 회귀 검증 대기 |
+| B-04 | 사용자 BE 변경으로 저장 루트 분리와 A-MEDIA-01–04 구현. 기존 예시 파일 이관 생략 | FE는 [실제 계약](#파일-접근-제어-계약)에 맞춰 기존 비공개 표시를 전환. 공개 자산과 기존 보호 다운로드 계약 유지 |
+| B-05 | F-APP-02 계정 삭제 초기 범위 확정 | A-AUTH-05의 의미 유지. A-DEL-01–02와 독립 W-DEL-01–03 설계. 삭제·보존 정책은 사용자 결정 |
+| B-06 | 상세 결과 API는 초기 범위에서 제외. F-EXAM-04 시험 기록 복귀 구현 | 기존 계약 변경 없음 |
+
+## 직렬화 및 실행 설정 근거
+
+- **환경** `application.properties`는 DB를 `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, 메일을 `MAIL_USERNAME`, `MAIL_PASSWORD`, JWT·갱신 설정을 `JWT_SECRET_KEY`, `ACCESS_TOKEN_EXPIRATION`, `REFRESH_TOKEN_EXPIRATION`, `COOKIE_MAX_AGE`로 받는다. `PUBLIC_UPLOAD_DIR`, `PRIVATE_UPLOAD_DIR`, `FRONTEND_URL`도 환경 바인딩된다. Lab 설정은 `lab.properties` import를 확인했다. 로컬 dotenv 값, 배포된 값 및 운영 메일/DB는 조회하지 않았다.
+- **사전 및 검색** A-DICT-02는 code/type/keyword/tagId를 DictionarySearchStrategyResolver가 조건에 맞춰 선택한다. `OVERVIEW`·`dictionary.topic,asc`·20개는 FE 사전 목록 값이다. A-DICT-03은 인기/최근에서 각각 `viewCnt,desc` 8개와 `updatedAt,desc` 5개을 보낸다. A-SEARCH-02/03은 검색어·page·size를 사용하고 전체 탭은 두 응답의 미리보기를 별도로 요청한다. 공지/게시글 목록은 createdAt DESC 위주, 사용자 요청 및 심사는 createdAt DESC/ASC, 시험 기록 startAt DESC, 오답 updatedAt/wrongCnt DESC다. A-DICT-06 FE 호출은 페이징 값을 전달하지 않아 첫 Page 범위 밖 데이터의 처리 정책을 앱에서 확인한다.
+- **시험 직렬화** A-EXAM-06 자유 문제는 `scope=SUBJECT`, `type=MULTIPLE`, `ids`, `count`. A-EXAM-07 모의는 객체가 아닌 JSON Long이고 A-EXAM-11은 바디 없이 optionId query를 사용한다. A-EXAM-04는 `examPdfType=FREE|MOCK|WRONG` 전략에 따라 `ids/count/scope`, `id`, `problemWrongIds`를 사용한다. A-PROB-04의 DELETE는 JSON `{ids}`를 보낸다. A-PROB-15는 배열을 반복 query 값으로 보내고 괄호형 키를 피한다.
+- **작성·심사·문의** `ProblemRequestCreateFlow`는 요청 저장·과목 연결 후 문제 타입 전략을 선택한다. `ProblemRequestViewFlow`는 신청자 본인 또는 자격 보유 조건을 상세에 적용하고 대기 심사 목록은 자기 요청과 이미 심사한 요청을 제외한다. `ProblemJudgementFlow`는 자격, 중복, 종료 및 본인 제한을 검사하며 부적합 사유 필수, 3건 중 2건 이상 찬성이 승인 기준이다. 문의 생성은 SupportCreateFlow가 증빙을 업로드하고 메일을 보낸 뒤, 조회는 UUID와 해시와 대조한 문의 비밀번호를 사용한다. 계정과 문의 비밀번호는 다른 입력 계약이다.
+- **파일 선택 차이** FE `communityWrite`는 Office 확장자를 파일 picker에서 보여주지만 BE FileService 허용 MIME에 포함되지 않는다. 앱 선택 가능 유형과 오류 표시는 서버 허용 범위에 맞춘다. PDF를 여는 네이티브 기능은 B-04와 별개로 로컬 공유/미리보기 가능 여부를 확인한다.
+- **스케줄러와 검증 환경** `scheduler/ExamScheduler.java`는 10분 간격으로 한 시간 이상 미선택 IN_PROGRESS를 중단하고, 만료된 STOPPED를 채점 처리 후 ABORTED로 전이한다. `src/test/java/com/linub/LinubBeApplicationTests.java`에서는 contextLoads를 확인했다. 본 분석은 DB/네트워크 연결 없이 정적 소스만 사용했으며 실제 스테이징 계약·회귀 테스트 결과는 [ROADMAP](05-ROADMAP.md)을 따른다.
+
+### 다형 응답의 추가 DTO
+
+| model 경로 | 선언 필드 |
+| --- | --- |
+| `community/AnnouncementDetailData` | `announcementType:AnnouncementType; fixed:Boolean; type:PostType; typeName:String` |
+| `community/AnnouncementListData` | `announcementType:AnnouncementType; fixed:Boolean; type:PostType; typeName:String` |
+| `community/ComplaintDetailData` | `type:PostType; typeName:String` |
+| `community/ComplaintListData` | `type:PostType; typeName:String` |
+| `community/FreeDetailData` | `type:PostType; typeName:String` |
+| `community/FreeListData` | `type:PostType; typeName:String` |
+| `community/QnaDetailData` | `type:PostType; typeName:String; isClosed:Boolean` |
+| `community/QnaListData` | `type:PostType; typeName:String` |
+| `dictionary/ConceptDetailData` | `추가 필드 없음` |
+| `dictionary/FileDetailData` | `path:String; format:String; fileFormatDescriptionResponses:List<FileFormatDescriptionResponse>` |
+| `dictionary/FileFormatDescriptionResponse` | `id:Long; name:String; description:String; position:Integer` |
+| `dictionary/command/CommandArgumentResponse` | `추가 필드 없음` |
+| `dictionary/command/CommandDetailData` | `syntax:List<CommandSyntaxResponse>; options:List<CommandOptionResponse>; arguments:List<CommandArgumentResponse>; subcommands:List<SubcommandListResponse>; hotkeys:List<CommandHotkeyGroupResponse>` |
+| `dictionary/command/CommandHotkeyGroupResponse` | `id:Long; description:String; hotkeys:List<CommandHotkeyResponse>` |
+| `dictionary/command/CommandHotkeyResponse` | `id:Long; keyType:KeyType; sequence:Integer; connectType:ConnectType` |
+| `dictionary/command/CommandOptionResponse` | `추가 필드 없음` |
+| `dictionary/command/CommandSyntaxResponse` | `id:Long; syntax:String` |
+| `dictionary/command/SubcommandListResponse` | `id:Long; name:String; description:String` |
+### B-01 모바일 인증 계약
+
+다음 경로는 승인된 개발 설계다. 구현 시 `controller/authentication/MobileAuthController`, `flow/authentication`, `model/authentication` 컨벤션을 따르고 이메일 정규화·비밀번호 비교·중복 가입 검사·이메일 확인·가입 이벤트 같은 도메인 규칙을 공유한다. 웹 쿠키 응답을 만드는 `CookieUtil` 호출은 기존 웹 Flow에서 유지한다. 앱 Flow는 Cookie 입출력이 없다. 비활성 계정의 자동 재활성화는 현재 웹 LoginFlow 및 UserScheduler의 상태 의미가 혼재하므로 승인된 상태 규칙이 마련되기 전에는 ACTIVE 계정만 모바일 세션을 발급한다.
+
+| 신규 ID | 경로와 메서드 | 주체 및 요청 | 성공 및 상태 변화 | 오류 및 검증 |
+| --- | --- | --- | --- | --- |
+| A-MOB-01 | POST `/api/v1/auth/mobile/login` | 공개, `MobileLoginRequest {email,password}` | 200 `MobileSessionResponse {accessToken,refreshToken,accessExpiresAt,refreshExpiresAt}`, 기기별 새 세션 생성 | 400 형식, 401 일반화된 인증/세션 발급 실패, 429 제한. 기존 EmailAddress·암호 검증 사용. 두 필드 크기 한정, 패스워드 trim 금지 |
+| A-MOB-02 | POST `/api/v1/auth/mobile/refresh` | 앱 전용 refresh 자격증명, `MobileRefreshRequest {refreshToken}` | 200 MobileSessionResponse, 이전 refresh 소모 및 새 쌍 발급 | 400 형식, 401 만료/폐기/재사용, 429 제한, 503 일시 오류. 토큰 형식·길이, 세션의 상태/사용자 상태·만료를 검사 |
+| A-MOB-03 | POST `/api/v1/auth/mobile/logout` | `MobileLogoutRequest {refreshToken}`, 만료된 Access Token과 독립 | 204, 전달된 유효한 자격증명에 해당하는 세션만 폐기. 이미 폐기·알 수 없는 세션도 동일 204 | 400 형식, 429 제한, 503 처리 실패. 클라이언트가 지정한 userId나 식별자만으로 폐기 불가 |
+| A-MOB-04 | POST `/api/v1/auth/mobile/signup` | 공개, `MobileSignupRequest {email,password,confirmPassword,nickname}` | 201 빈 본문, 가입 완료 후 별도 A-MOB-01. 쿠키나 세션 발급 없음 | 400 입력·이메일 등록 검증 실패, 409 중복, 429 제한. A-MAIL-02·A-MAIL-01의 REGISTER 확인을 재사용하고 소비 상태를 가입 성공과 함께 원자적으로 확정 |
+
+모바일 API에서는 성공·오류 모두 토큰 응답 캐싱 금지, 기기 및 계정 기준 시도 제한, 정형 오류의 code/HTTP 상태만 관측한다. 공개 인증 요청과 서버 로그에 비밀번호·토큰·이메일 인증코드·삭제 링크를 남기지 않는다. 가입과 로그인은 기존 웹에 영향 없이 신규 경로를 추가한다. 모바일 access는 서버의 Bearer 진입에 결합하되 모바일 세션/용도·발급자·대상 확인을 필수로 한다. 웹 기존 클레임의 전환은 R-INT-07의 별도 보강이다. 모바일 토큰은 앱 사용자 API scope로 제한하고 관리자 발급·접근 권한으로 승격하지 않는다.
+
+**서버 모델** MySQL/JPA를 원천으로 제안한다. `MobileAuthSession`에는 sessionId, userId, status, issuedAt, lastRotatedAt, idleExpiresAt, absoluteExpiresAt, revokedAt을 둔다. `MobileRefreshCredential`에는 digest, sessionId, issuedAt, consumedAt, expiresAt을 둔다. 검증된 난수 생성기로 만든 opaque 토큰의 원문은 발급 시 응답에 한 번 제공하고 서버에는 단방향 digest만 저장한다. 회전은 동일 세션을 트랜잭션으로 잠근 뒤 기존 credential 소모와 새 credential 삽입을 함께 커밋한다. 사용 이력은 세션 절대 만료·보존 정책 범위에서 재사용 판단에 필요하다. 재사용 또는 계정 비활성·삭제 시 세션 또는 해당 계정 세션을 폐기하고 감사 이벤트는 민감값 없이 남긴다. 모바일 Access Token은 sessionId와 용도에 바인딩하며 서버의 사용자 및 세션 상태 확인으로 폐기를 적용한다. 사용자 삭제와 관리 제재 시 기존 웹 토큰의 효력도 별도 상태 검사로 차단한다.
+
+| 저장 기술 | 판단 |
+| --- | --- |
+| MySQL/JPA | 계정 변경과 폐기를 같은 트랜잭션 경계에서 맞추고 동시 갱신·감사의 원천을 둔다. digest unique index, session/user index, 만료 청소 작업을 검증한다. 디스크·조회 부하를 계측 |
+| Redis | 프로젝트에 의존성은 있으나 인증 세션 Repository나 RedisTemplate 사용을 확인하지 못했다. TTL/빠른 차단은 장점이나 Redis 장애·유실·DB 상태와의 원자성 재설계 부담이 있어 초기 필수로 채택하지 않는다 |
+
+갱신은 세션 세대별 client single-flight를 거친다. 서버는 같은 취소 가능 단위에서 한 번만 회전을 승인한다. 요청이 전송된 뒤 응답이 유실된 경우 기존 refresh를 자동 재전송하지 않는다. 디스패치 전 갱신 중 표시를 로컬 보안 저장에 남기고 확정 응답을 저장하면 제거한다. 불명확 상태로 재실행하면 재인증을 안내하고, 전송 전의 오프라인 오류처럼 원격 처리가 없음을 확인한 경우 기존 세션을 유지한다. 성공 응답이 지연되더라도 로그아웃 또는 계정 전환 세대의 결과는 폐기한다. 이 설계는 자격증명 재전송 유예를 제공하지 않으므로 네트워크 불확실 시 재로그인이 필요할 수 있다. 오프라인 로그아웃은 로컬 키를 즉시 지우고 서버 폐기 미확인을 표시한다. 원격 세션 폐기·만료 정책과 다중 기기 최대 수는 출시 전에 확정한다. 초기 제안은 기기별 독립 세션, 액세스 10–15분, refresh idle 14일·absolute 30일이다. 기존 환경 수명 값은 주입형이라 실제 운영 값은 모른다. OAuth 고수준 회전 원칙을 참고하며 Linub의 사용자 세션 계약은 외부 OAuth 도입을 전제하지 않는다. [RFC 9700 §4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14), [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+
+### 기존 보안 재검증과 조기 보강
+
+정적 코드에서 확인한 동작이다. 운영 프록시 설정·배포 적용 여부·실제 노출·실데이터 영향은 확인하지 않았다. 아래 검증은 테스트 계정과 가상 파일 또는 저장소 단위 테스트에서만 실행한다.
+
+| 위험/단계 | 정적 근거와 영향 | 보강 및 기존 계약 고려 | 검증과 출시 조건 |
+| --- | --- | --- | --- |
+| R-INT-01 · P0/P2 · P0 위험 | 기존 웹은 메모리 Bearer·갱신 쿠키, 모바일 인증은 다른 수명/저장 모델 | B-01 및 앱 세션 상태표 적용. 기존 FE 인증 흐름 유지 | 성공·만료·강제 종료·동시 요청·응답 유실·로그아웃·다중 기기와 웹 회귀. 각 플랫폼 출시 전 필수 |
+| R-INT-06 · P0-S1 · 긴급 | `controller/admin/AdminController.getAccessToken`은 사용자 조회와 ADMIN 역할을 확인한다. 비밀번호·ACTIVE 상태 검증은 일반 LoginFlow와 다르며 `SecurityConfig`가 발급 경로를 공개 처리한다. 앱에서 관리자 화면을 제외해도 공용 BE 영향을 받는다 | 자격증명·ACTIVE·관리자 권한을 안전한 공통 검증기로 강제한다. 유효 관리자 성공의 문자열 응답·경로 유지, 잘못된 요청은 401/403 일반화와 감사 기록. 정적 FE 호출처 없음, 배포 담당자가 외부 관리 호출자와 노출을 확인 | 서비스 테스트에서 검증 실패에 토큰 발급 호출이 없음, 정상 관리자와 권한 제한을 검증. 공용 스테이징/운영 BE 배포 차단 |
+| R-INT-04 · P0-S1 · 구현 확인 | `NotificationController.readNotification`이 principal의 userId를 전달하고 `NotificationUpdateService.read`가 알림 소유자를 검사한다. 전체 읽음의 사용자 범위 유지 | B-03의 정상 200·타인 403·미존재 404 계약 | DB fixture와 실제 격리 서버 회귀 검증 대기 |
+| R-INT-05 · P0-S2 · 구현 확인 | `FileUtil`과 `WebConfig`의 루트 분리, `PrivateImageController`의 권한별 이미지 조회 확인 | B-04의 실제 계약, 기존 예시 마이그레이션 생략. 게시글 moderation·viewer 필터는 후속 운영 정책 범위 | 격리 서버 fixture로 실제 저장 위치, 환경별 루트 분리, 타인·비회원 접근 및 권한별 캐시 응답 확인 |
+| R-INT-08 · P0-S1 · P1 위험 | `SecurityConstant`가 dictionaries 전체 공개 패턴을 등록. `DictionaryCreateController.patchUserMemo`와 `DictionarySearchController.getUserDictionaryMemos/getDictionaryMemo`는 principal 필수, Flow/저장소는 사용자/사전 쌍을 사용. 비회원 요청을 명시적으로 거절하는 보안 경계가 현재 패턴에 없음 | GET memos/개별 memo와 PUT 개별 memo matcher를 광역 공개보다 앞에 인증으로 등록. 공개 사전 GET 허용 범위를 구체화. 미인증/만료 401을 정형화, 본인 DTO·성공 유지. 앱 회원 화면 guard는 UX | Spring Security 규칙 테스트에서 공개 상세와 회원 메모 분리, 익명 요청이 Flow에 닿지 않음, 사용자 A/B 격리 확인. 메모 기능 출시 전 필수 |
+| R-INT-07 · P0-S1 · 부분 구현 | JWT 파싱 오류와 인증 진입점 401/403을 사용자 BE 변경에서 정리했다. 기존 웹 토큰 용도 구분, 상태/역할 재확인 및 서버 세션 폐기는 보류 | 모바일 B-01과 별도로 웹 토큰 이행·재로그인·폐기 정책 승인 필요 | 정상 웹 로그인·갱신·로그아웃 및 만료 응답을 격리 검증. 계정 삭제 적용 전 전체 세션 무효화 필요 |
+
+### 파일 접근 제어 계약
+
+`PrivateImageViewFlow`는 URL의 자격 인증·출제요청 ID 또는 문의 UUID로 서버 레코드를 조회하고 `ImageService.getPrivateImage`에 저장 경로를 넘긴다. 네 엔드포인트 모두 `PrivateImageResponse(resource, mediaType)`를 내부 DTO로 쓰며 HTTP 200 본문은 이미지 바이너리다. `Content-Type`은 파일 확장자에 따른 JPEG, PNG, GIF, WebP이고 `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`를 사용한다. `Content-Disposition` 다운로드 동작은 A-FILE-01/02의 계약이다.
+
+- A-MEDIA-01은 자격증 종류나 사용자 ID 대신 인증 요청 DTO의 `id`를 사용한다. 인증된 사용자 중 요청 소유자 또는 관리자가 조회한다. 타인 증빙은 404 `FILE_001`로 거절한다.
+- A-MEDIA-02는 비회원 문의 상세와 같은 요청인 `{password}`를 POST 본문으로 전달한다. `SupportService.getBySearch`의 확인을 사용하며 비밀번호 불일치는 403, 없는 문의는 404다. FE API 함수는 구현했으며 비회원 상세에는 기존 첨부 표시가 없다.
+- A-MEDIA-03은 `ProblemRequestViewFlow.getProblemRequestDetail`과 같은 본인/자격 검사를 거친다. 이름은 private이지만 `problem-request` 경로는 공개 루트에 두는 정책이다. FE의 기존 렌더링과 향후 초기 앱 렌더링은 공개 URL을 유지한다. 현재 FE는 API 함수만 제공한다. 현재 `ProblemRequestCreateFlow.create`는 `uploadProblemImage`를 사용해 `problem/` 경로를 저장하는 반면, A-MEDIA-03은 `problem-request/` 접두어를 요구한다. 따라서 현재 업로드분의 private 조회는 404가 될 수 있으며 사용을 전환하기 전에 경로 계약 확인이 필요하다.
+- A-MEDIA-04는 `SupportResponse.id`를 UUID로 사용한다. Spring Security와 Flow가 관리자 역할을 검사한다. A-MEDIA-02와 별도이며 관리자 FE에만 연결한다.
+- 인증 누락과 잘못된 Bearer는 401, 일반 접근 거절은 403이다. `imageUrl`이 비어 있거나 경로 규칙과 불일치하거나 파일이 없으면 `FILE_001` 404, 지원하지 않는 파일 형식은 400이다. 응답의 오류 본문은 빈 응답 또는 `GlobalExceptionHandler`의 JSON일 수 있다.
+
+**웹 소비** 네 함수는 기존 Axios 인스턴스와 `responseType: "blob"`, 선택적 AbortSignal을 쓴다. `PrivateImage`는 리소스 ID·파일 참조·현재 사용자 경계에 따라 조회하며 공통 `Image`에 생성한 Blob URL을 전달한다. 로딩과 오류는 같은 이미지 컨테이너의 상태로 표시한다. JSON 오류 Blob은 기존 메시지 추출 방식으로 읽고, 빈 응답·네트워크 실패·손상 이미지에는 공통 실패 표시를 사용한다. 계정 전환·로그아웃·화면 이탈에서 요청과 Blob URL을 정리한다.
+
+**React Native 소비** F-MY-04는 A-MEDIA-01에 현재 Bearer를 전달한다. 비회원 문의 이미지가 별도 승인될 경우 A-MEDIA-02 호출의 비밀번호는 현재 상세의 메모리 값으로만 전달한다. `fetch`를 쓰는 네이티브 클라이언트는 성공 응답의 MIME/바이너리와 오류 응답을 분리하고, 보호된 임시 파일 또는 메모리에서 렌더링한다. 세션 전환이나 이탈 이후 요청, 임시 파일, 이미지 캐시를 정리한다. A-MEDIA-03에 의존하지 않고 기존 공개 출제 요청 이미지 계약을 사용하며 A-MEDIA-04는 앱 관리자 제외 범위를 유지한다.
+
+### B-05 계정 삭제 계약과 데이터 처리
+
+**기존 구현 확인** A-AUTH-05의 `WithdrawFlow.withdraw`는 ACTIVE 사용자에게 웹 쿠키 만료를 내려주고 `User.inactive()`만 호출한다. 이메일 A-MAIL-04는 WITHDRAWAL 코드를 만들지만, 탈퇴 Flow에서 이를 소비하지 않는다. `UserScheduler`는 매일 `lastLoginAt` 기준 한 달 전 임계점으로 비활성/탈퇴 처리한다. 탈퇴 처리 메서드의 주석/로그에는 일주일이 적혀 있으나 코드 임계점은 한 달이며 마지막 로그인 시각 기준이다. `User.withdraw()`는 상태를 WITHDRAWN으로 바꾸고 닉네임을 공용 문구로 교체하며 이메일·암호·프로필 참조 등 일부 필드를 비운다. 소개·관계 기록, 파일 내용 및 세션 일괄 폐기까지 처리하지 않는다. 웹 로그인은 BAN/WITHDRAWN만 사전에 거절하고 웹 reissue는 ACTIVE만 허용하므로 INACTIVE가 삭제 영수증이나 확실한 세션 차단 상태를 뜻하지 않는다.
+
+**공식 정책 확인 2026-12-31** Apple은 앱에서 계정 생성을 제공하면 계정 삭제를 시작할 수 있는 접근 가능한 앱 경로와 계정·연관 데이터 삭제를 요구하며, 신원 확인 절차는 적절할 때 가능하다. Google Play는 앱 내 경로 외에 앱 재설치 없이 접근 가능한 웹 요청 링크 및 Data safety 신고를 요구한다. 법적/정당한 보존의 범위와 안내는 실제 운영 정책과 일치해야 한다. [Apple 계정 삭제 가이드](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion), [Google Play 계정 삭제 요건](https://support.google.com/googleplay/android-developer/answer/13327111)
+
+| 신규 ID | 메서드와 경로 | 요청·자격 | 성공, 검증 및 오류 |
+| --- | --- | --- | --- |
+| A-DEL-01 | POST `/api/v1/users/me/deletion/reauth` | 회원, `AccountDeletionReauthRequest {password}` | 200 `{confirmationToken,expiresAt}`, 목적·현재 사용자·세션에 묶인 단기 일회용 검증. 잘못된 입력 400, 자격 실패 401/403, 시도 제한 429 |
+| A-DEL-02 | POST `/api/v1/users/me/deletion` | 회원, `{confirmationToken,acknowledgedPolicyVersion}` 및 Idempotency-Key. 증명과 정책 버전 확인 | 202 `{requestId,status}`. 중복 키/활성 요청은 기존 접수를 반환하고 일회용 proof는 수락과 원자적으로 소비. 정책/요청 값 충돌 409, 만료/권한 401/403, 저장 실패 503 |
+| W-DEL-01 | GET `/account-deletion` | 공개 브라우저 요청 | 200 Linub 식별 및 처리 단계가 있는 서버 제공 페이지. 앱 설치 불필요 |
+| W-DEL-02 | POST `/account-deletion/request` | 이메일, CSRF 보호와 제한 | 존재 여부를 구분하지 않는 접수 안내, 등록 계정에는 단기 이메일 코드. 실패·제한 안내 |
+| W-DEL-03 | POST `/account-deletion/confirm` | 브라우저 입력의 일회용 코드와 정책 확인, CSRF 보호 | 202 접수 또는 안전한 HTML 완료 페이지. 만료/오류 및 다시 요청 경로, 반복 요청은 이중 삭제 없이 처리 |
+
+W-DEL은 별도 운영 경로/승인된 도메인에서 같은 삭제 서비스로 연결한다. 기존 일반 문의는 연락 채널로 활용 가능하나 삭제 의사·재인증·상태 추적이 필요하다. 독립 도메인 또는 BE 서버 렌더 페이지를 우선 제안하며 Linub-FE의 변경은 별도 승인이다. 삭제 요청은 `AccountDeletionRequest`(opaque receipt, owner, status, policyVersion, receivedAt/completedAt, 제한된 감사 상태)에 저장한다. 수락 트랜잭션이 계정의 활성 사용을 차단하고 전 기기의 모바일 세션을 폐기한다. 기존 웹이 해당 계정의 JWT로 사용자 데이터를 계속 읽거나 바꾸지 못하도록 R-INT-07 상태 검사를 선행한다. 검증 후 DB·파일 삭제와 익명화는 멱등 작업 단위로 실행한다. 세션 폐기와 즉시 로그아웃은 접수 의미이며, 실제 데이터 처리 완료 시점을 사용자 안내에서 분명히 구분한다. 응답이 유실되면 앱은 계정 상태를 조회하고 접수 확인 대기로 안내한다. 인증 차단만으로 접수를 확정하지 않는다. 202 응답이나 승인된 이메일 영수증에서 동일 요청이 확인되면 접수 완료로 안내한다. 자동으로 삭제 요청을 다시 보내지 않는다.
+
+| 데이터와 JPA 근거 | 정책안 및 승인 항목 |
+| --- | --- |
+| `User`의 이메일·암호·닉네임·소개·프로필·로그인 시각, 사용자 인증 세션과 메일 코드 | 개인 식별/인증 값 제거, 계정 폐기. 기존 FK가 남으면 익명화한 tombstone으로 유지하며 로그인 주소 고유성과 재가입 정책 확인 |
+| `Posts.user`, `Comment.user/posts`의 non-null FK, 작성자 DTO가 현재 User 닉네임을 읽음 | 게시물과 댓글의 삭제 또는 저자 익명화를 결정. 본문·첨부 속 개인 정보와 타인의 답글/스레드 무결성도 확인. 일괄 User 삭제는 FK 영향을 줌 |
+| `ProblemRequest.user`, `ProblemJudgement.user`의 non-null FK 및 생성 문제 연결 | 공개 문항·검토 인용 보존 여부와 익명화 방법 승인. 검토자가 별도 계정인 점을 고려해 과거 감사 정보의 접근을 제한 |
+| `DictionaryMemo`, `ProblemBookmark`, `ProblemWrong`, `ExamSession`·세션 문항, `Notification`, 자유 풀이 서버/앱 데이터 | 개인 학습·알림 데이터 삭제 후보. 자식 행 정리·다른 사용자 또는 집계 통계의 보존 여부와 작업 범위 확인 |
+| `UserCertification/Request`, 문의 본문·이미지·답변, 역할별 `Support.processor` | 민감 증빙 삭제/비공개 격리, 문의는 이메일로 생성될 수도 있어 소유권 검증 없이 이메일 일치만으로 일괄 제거하지 않는다. 실제 보존·법적 근거 승인 |
+| `ExamPdf` 파일, 게시글 첨부, 프로필 파일, Lab 연결 이력, 백업과 운영 로그 | DB 레코드와 실제 객체의 정합성 확인, 공동 참조 파일 삭제 주의. 백업 만료·복구 후 삭제 재적용, 감사 기록의 범위/보존 기간 승인 |
+
+실제 schema와 DB 제약은 격리 환경에서 대조한다. 데이터 종류별 보존 기간과 법적 근거, 처리 시간과 만료 정책은 [사용자 검토 사항](05-ROADMAP.md#사용자-검토-사항)에서 승인받는다.
+
+### 커뮤니티 신고·차단 및 운영 계약
+
+**기존 코드 확인** A-COM-05/06/07/08과 A-COM-02/03은 게시글/댓글 읽기·작성, `PostType.COMPLAINT`는 일반 게시물 유형이다. 특정 대상·상태·처리자를 가진 신고 기록이 아니다. A-SUP-01/02와 A-ADM-21/22는 독립 문의 및 답변, A-ADM-23/24는 사용자 목록 및 상태 관리다. `PostsController`, `CommentController`, `PostViewFlow`, `CommentManipulateFlow`, 관리자 Controller와 도메인에서 차단 관계·신고 큐·콘텐츠 제한 동작을 확인하지 못했다. `PostListResponse`, `PostDetailResponse`, `CommentDetailResponse`의 닉네임 기반 표시만으로 작성자를 유일하게 판정할 수 없다. 기존 DTO를 재사용하되 앱용 projection에는 안정적인 authorId를 추가하고 사용자 이메일·인증정보는 전달하지 않는다.
+
+**정책 확인 2026-12-31** Apple 1.2는 부적절한 내용의 필터링, 신고와 적시 대응, 악성 사용자 차단, 공개 연락 수단을 요구한다. Google Play UGC는 이용규칙 동의, 금지 행위 정의, 서비스에 맞는 moderation, 해당 유형의 사용자·콘텐츠 신고 및 사용자 차단을 요구한다. Linub는 공개 검색/홈에도 UGC를 표시하므로 앱 내부에서 신고·차단·검토·조치까지 운영 가능하게 설계한다. [Apple App Review Guidelines 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content), [Google Play UGC 정책](https://support.google.com/googleplay/android-developer/answer/9876937)
+
+| 신규 ID | 메서드와 경로 | 요청·권한 및 응답 |
+| --- | --- | --- |
+| A-SAFE-01 | POST `/api/v1/mobile/community/reports` | 회원, `{targetType:POST/COMMENT/USER,targetId,reasonCode,detail?}`. 202 opaque 접수 ID·상태. 허용 유형, 대상 가시성/이미 조치 상태, 이유 코드, 설명 길이 검사. 동일 사용자·대상 미종결 신고는 같은 접수로 처리. 잘못된 요청 400, 없는/숨긴 대상 404, 제한 429 |
+| A-SAFE-02 | GET `/api/v1/mobile/community/blocks` | 회원, Pageable. 200 본인의 차단 목록(사용자 ID, 표시명, 차단일) |
+| A-SAFE-03 | PUT `/api/v1/mobile/community/blocks/{userId}` | 회원 자신이 타인에 대해 설정, 204 멱등. 자기 차단 400, 대상 없음 404, 요청 제한 429 |
+| A-SAFE-04 | DELETE `/api/v1/mobile/community/blocks/{userId}` | 회원 자신의 방향성 관계, 존재하지 않아도 204 |
+| A-SAFE-05 | GET `/api/v1/mobile/community/posts` | 회원, A-COM-05와 유사한 조건·Pageable. 200 가시 글과 authorId. 내 글의 userId 제한 유지. viewer가 볼 수 있는 문서에만 모수/정렬 계산 |
+| A-SAFE-06 | GET `/api/v1/mobile/community/posts/{id}` | 회원, 200 가시 상세·authorId 또는 404. 직접 링크 및 캐시에서 숨겨진 대상 확인 |
+| A-SAFE-07 | GET `/api/v1/mobile/community/posts/{id}/comments` | 회원, Pageable. 200 필터 적용 댓글·authorId, 글 비가시 404 |
+| A-SAFE-08 | POST `/api/v1/mobile/community/posts/{id}/comments` | 회원, 기존 `CommentCreateRequest` 보존. 200 ID, 닫힌 질문·블록 제한·콘텐츠 정책 위반은 정형 코드, 대상 비가시 404 |
+| A-SAFE-09 | GET `/api/v1/mobile/community/posts/home` | 선택적 인증, 200 최근 글 요약 및 가시성 적용. 비회원에는 승인/게시된 UGC 범위만 표시 |
+| A-SAFE-10 | GET `/api/v1/mobile/search/posts` | 선택적 인증, keyword·Pageable. 200 검색 투영 및 차단/조치 결과 반영. 사전 검색은 A-SEARCH-02 유지 |
+| A-SAFE-11 | GET `/api/v1/mobile/notifications` | 회원, 200 조회 가능 알림만. 가시성 차단 대상과 관련한 이벤트는 알림 본문까지 제외. 읽음 변경은 B-03 보강과 함께 기존 API 활용. 커뮤니티 이벤트에는 actor/content 참조를 저장하고, 기존 레코드에서 출처 확인이 불가능한 커뮤니티 본문은 정책 확인 전 앱 알림에 노출하지 않는다 |
+| A-MOD-01 | GET `/api/v1/admin/moderation/reports` | 서버 운영 권한, status/targetType/Pageable. 200 최소 신고 큐 |
+| A-MOD-02 | GET `/api/v1/admin/moderation/reports/{id}` | 운영 권한, 사건별 증적·조치 이력. 200/404. 개인 데이터는 담당자만 확인 |
+| A-MOD-03 | PATCH `/api/v1/admin/moderation/reports/{id}` | 운영 권한, `{version,decision,reason}`. 200 상태와 새 버전, 409 중복·경합, 400 입력/전이 오류, 403 권한 없음. 가시성 변경과 감사 로그를 원자적으로 확정 |
+
+인증 오류는 401, 금지 요청은 403/404를 정형 코드로 반환한다. A-COM-08의 앱 호출에는 필터와 게시 정책을 서버에서 적용하고, 운영 정책에 따른 전역 숨김이 양 채널에서 일관되도록 승인·회귀 검증한다. A-COM-01 내 댓글과 A-FILE-01에 대해서도 모바일 조회·다운로드 시 대상 글의 가시성을 먼저 확인하고, 공용 계약의 정상 호출을 유지한다. 모바일 전용 글쓰기 엔드포인트를 추가할 필요가 있으면 단일 정책 구현을 재사용한다. 현재 목록은 초기 계약 11개이며 이 후보의 최종 채택 여부는 별도 변경으로 관리한다.
+
+**모델·효력** `ContentReport`는 reporterId, targetType/targetId, reasonCode/detail, status(OPEN, IN_REVIEW, ACTIONED, DISMISSED), version, timestamps, 담당자 참조를 보관한다. 동일 유형의 중복 신고는 열린 사건 기준으로 결정하며 다른 이용자 신고는 별개 기록으로 같은 사건 처리 결과와 연결할 수 있다. `UserBlock`의 (blockerId, blockedId)는 unique다. 제안은 차단 방향을 소유자가 관리하고 모바일의 양쪽 보기·상호작용에서 대상 관계를 서버가 반영하는 방식이다. 조회 SQL에서 먼저 제외하고 나서 페이지 정렬·total을 계산한다. 댓글·글 직접 URL, 홈·검색, 알림 내용, 첨부 다운로드, 작성 중 글의 댓글 허용까지 동일한 정책으로 처리한다. 숨긴/삭제한 대상을 보관한 앱 캐시는 즉시 purge하고 로그인 없이 남겨둔 개인 목록을 방지한다. 계정 삭제 시 차단 행, 필요한 신고 감사 보존과 PII 정리는 B-05 정책과 함께 처리한다.
+
+**운영** 초기에는 기존 관리자의 사용자 권한과 지원 운영을 활용하며 신고 큐와 조치·감사 기록은 별도로 필요하다. 운영자 전용 인증에 R-INT-06 보강을 선행한다. 권한 있는 별도 내부 운영 화면 또는 승인된 내부 API 클라이언트에서 상태 분류→증적 확인→콘텐츠 숨김/복원·사용자 사용 제한→결정 사유 감사 순으로 처리한다. `ModerationAction`은 결정·담당자·대상·시각·case·승인 정책을 기록한다. 반복 위반과 긴급 건에는 승인된 운영 정책을 적용한다. 서버에서 제목·본문·첨부 입력 정책과 목록 가시성 검증을 두고, 필요하면 단순 규칙 기반 금지 콘텐츠 필터와 사람 검토를 함께 사용한다. 공개 약관, 신고/차단 버튼, 게시 전 정책 동의 버전 수집(예: 앱에서 동의 후 버전과 함께 서버 확인), 고객지원 연락처를 갖춘다. 운영 응답 기준·보관 기간·이의 처리·운영 도구는 사용자 결정으로 남긴다. 기존 웹에서의 차단 적용 범위 또는 전역 조치의 노출 방식은 승인 후 계약을 유지하는 정책으로 적용한다. 웹 관리자 페이지 수정이 필요하면 별도 승인 및 호환 검증이 필요하다.
+
+### 학습 진행 복구 계약
+
+A-EXAM-06은 무작위 문제 배열이고, A-PROB-07은 보기 목록, A-PROB-03은 북마크 상세다. 현재 공용 API 중 자유 풀이의 **동일한 문항·선택지 순서**를 사용자 scope로 재구성하는 계약을 확인하지 못했다. A-PROB-15는 GET이지만 `ProblemWrongViewFlow.review`의 트랜잭션에서 `user.increaseCurrentCnt`를 호출한다. 재실행 복구용으로 반복 사용하면 학습량을 다시 더할 수 있다. F-APP-05에는 아래의 읽기 전용 응답과 초기 세션 생성이 필요하다.
+
+| 신규 ID | 메서드와 경로 | 입력·성공 | 오류·권한 |
+| --- | --- | --- | --- |
+| A-STUDY-01 | POST `/api/v1/mobile/study/free-sessions` | 회원, A-EXAM-06 범위 DTO와 Idempotency-Key. 201 `{id,expiresAt,contentVersion,problems}`. 과목 선택·정답 데이터 정책 재사용, 요청 ID당 학습 계수 최대 한 번 | 400 범위·수량, 409 다른 본문에 같은 키, 429 상한. 결과가 불명확하면 앱은 서버 정책에 따라 동일 키 외 중복 생성 금지 |
+| A-STUDY-02 | GET `/api/v1/mobile/study/free-sessions/{id}` | 본인, 200 A-STUDY-01과 같은 문항 순서·보기 ID·스냅숏 버전. 집계 및 만료 연장 없음 | 미인증 401, ID 없음/비소유 404, 본인의 만료 410. 안전상의 문제 철회 시 해당 복구 불가 안내 |
+| A-STUDY-03 | GET `/api/v1/mobile/study/wrong-review` | 회원, 반복 `ids`는 본인의 ProblemWrong ID. 200 A-PROB-15 모양, 입력 순서로 정렬. 새 상태 생성과 학습량 증가 없음 | 잘못된 ID·수량 400, 없음/비소유 404. 승인되지 않은 유형 및 캐시 강제 복구 금지 |
+
+`MobileFreeStudySession`은 본인 userId·scope·만료·문항 순서·선택지 ID 순서 및 문항 버전 참조를 보유한다. 학습한 버전을 DB에서 참조할 수 없을 때만 복구 필요한 보기/본문의 보호된 서버 스냅숏을 사용한다. 변경된 복습 문항의 보기 ID가 없으면 그 선택만 무효화하고 명시한다. 앱 로컬에는 학습 원문과 이미지/정답 콘텐츠를 고정 저장하지 않는다. 데이터 수명·앱 복구 상태는 [ARCHITECTURE](03-ARCHITECTURE.md#학습-진행-복구)에 정의한다. 복습 시작에서 A-PROB-15의 원래 효과를 유지하고 자동 retry 및 foreground re-fetch를 사용하지 않는다.
+
+### 인벤토리 최종 집계
+
+실제 매핑은 REST 112개와 정적·소켓 2개로 총 114개다. A-MEDIA-01–04의 구현이 반영됐고 A-FILE-04는 종료된 ID다. 미구현 신규 설계는 HTTP API 23개(A-MOB 4, A-DEL 2, A-SAFE 11, A-MOD 3, A-STUDY 3)와 독립 브라우저 진입 3개(W-DEL)다. 수정 또는 보강 검토는 기존 API 위에서 추적한다. 새 설계의 추가 픽스와 별도 요구가 생기면 새 ID의 신규 범주에 기록한다.

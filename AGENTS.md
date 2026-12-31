@@ -81,3 +81,32 @@ If an Expo tool, skill, or doc leaves you guessing, forces a workaround, or give
 Never include secrets or personal data. Show the user the message and get their consent before sending. If they decline, do not ask again this session.
 
 <!-- END EXPO AGENT CLI MANAGED BLOCK -->
+
+
+## Linub 프로젝트 지침
+
+### 승인 범위와 문서 기준
+
+- Linub의 학습과 커뮤니티 기능을 Android 및 iOS 네이티브 앱으로 제공한다. 초기 범위와 예외는 [기능 명세](docs/01-FEATURES.md)에서 확인한다. 자격 인증 회원의 심사, 서비스 내부 알림, 계정 삭제, 신고·차단 및 학습 복구는 초기 범위에 포함한다. Lab·관리자 전용 화면·Expo Web과 추후 앱 전용 기능은 현재 범위 밖이다.
+- 작업 시작 전 [CHECKPOINT](docs/CHECKPOINT.md)와 Git 상태를 확인하고, [로드맵](docs/05-ROADMAP.md)에서 사용자가 승인한 단계·기능 ID·수정 프로젝트를 확인한다. 문서 승인과 실제 구현 착수는 분리한다. 기존 사용자 변경은 유지한다.
+- `../Linub-FE`는 읽기 전용 참조다. 코드·설정·공통 패키지 분리와 라이브러리 변경은 별도 승인 대상이다. `../Linub-BE`는 동작을 확인할 기준 소스이며 서버 변경은 명시적으로 승인된 단계에서만 한다. `Linub-App`은 승인된 앱 구현·테스트 범위에서 작업한다.
+- [연동 계약](docs/02-INTEGRATION.md), [아키텍처](docs/03-ARCHITECTURE.md), [디자인](docs/04-DESIGN.md)을 각 영역의 원천으로 사용한다. 변경이 승인되면 담당 문서와 영향을 받는 참조만 갱신한다. 화면에 없는 기능을 추정해 범위를 늘리지 않는다.
+
+### 코드와 의존성
+
+- 현재 Expo SDK, React Native, TypeScript strict, Expo Router Root Stack + JS Tabs, RN StyleSheet와 타입 토큰을 유지한다. `src/app`에는 route와 layout을 두고, 구현·query·DTO·feature 규칙은 `src/features`에 둔다. 서버 데이터는 TanStack Query v5로, 세션은 Context/useReducer로 관리한다. 네이티브 앱의 밝은 테마는 [디자인](docs/04-DESIGN.md)을 따른다.
+- 컴포넌트는 PascalCase, hook은 use 접두사, 함수·상태는 역할이 드러나는 camelCase를 사용한다. `_layout.tsx`, 동적 파라미터와 그룹은 Expo Router 파일 규칙을 따른다. 반복 사용이 확인된 공통 UI와 순수 유틸만 분리하며 빈 구조나 선행 추상화를 만들지 않는다. 컴포넌트는 입력/권한·로딩·빈 데이터·실패 상태 및 접근성 레이블을 검증한다.
+- 승인받은 의존성만 해당 단계에서 추가하고 npm lock을 유지한다. SDK 매칭과 공식 API는 상단 Expo 지침을 따른다. CNG·config plugin에서 네이티브 설정을 관리한다. Expo Go, Development Build, 서명 배포 빌드의 결과를 별개로 기록한다. 플랫폼별 분기는 실측한 API 동작 차이에 한정한다.
+
+### API와 데이터 안전
+
+- 기능 ID에서 기존/신규 API ID로 추적한다. 현재 웹 요청·응답 형식과 정상 사용 흐름을 유지한다. 모바일 인증은 B-01과 fetch client 규칙을 적용한다. Access Token은 메모리, refresh 자격은 SecureStore에 둔다. 요청·디버그 로그에는 자격증명, 파일 URL의 비밀, 개인 데이터를 넣지 않는다.
+- 권한 판단은 서버 사용자/역할/소유권/세션을 기준으로 한다. 로컬 힌트는 화면 편의에만 쓴다. 사용자별 캐시와 개인 파일을 분리하고 로그아웃·계정 전환·탈퇴 시 폐기 정책을 적용한다. 파일 다운로드와 업로드는 승인된 보호 경로 및 클라이언트 저장 범위를 따른다.
+- 서버 상태를 바꾸는 요청은 중복 탭·응답 유실·백그라운드 경합을 고려한다. 갱신 single-flight, 사용자 세대 검사와 안전 조회 재검증을 사용한다. 인증·권한·업로드·파일 접근 회귀는 격리 사용자/DB에만 실행한다.
+
+### 검증과 작업 재개
+
+1. 작은 단위로 진행하며 기능·API ID, 변경 파일, 검증 계획을 [체크포인트](docs/CHECKPOINT.md)에 기록한다. 중단 후에는 마지막 저장 내용을 Git 기준과 실제 문서/소스로 대조한다.
+2. 변경에 맞는 타입 검사, lint/정적 검사와 단위·연동·E2E를 실행한다. 공용 BE 권한/계약을 보강한 경우 정상 웹 인증·호출의 회귀를 확인한다. 단계별 도구 명령과 SDK 제한은 상단 Expo 지침을 적용한다.
+3. 구현 완료, 빌드 성공, Android·iOS의 실기기 검증, 출시 준비 상태를 각각 기록한다. Android 우선 개발이 가능하며 iOS 미실행 항목은 검증 대기에 둔다. 실제 실행한 기기·OS·프로필 및 통과/실패/미실행 원인을 남긴다.
+4. 완료 ID와 다음 작업을 갱신하고, 기능·API·UI 설계에 영향이 있는 변경은 담당 문서에서 추적한다. 스토어 준비와 실제 배포는 별도 사용자 지시에 따른다.

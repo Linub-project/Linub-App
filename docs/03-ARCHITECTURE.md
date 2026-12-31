@@ -1,0 +1,123 @@
+﻿# Linub 앱 기술 설계
+
+## 코드 기준점
+
+- **App 확인** `package.json`, npm `package-lock.json` 및 설치본이 일치한다. Expo 58.1.5, React Native 0.88.2, React 19.3.0, TypeScript 6.0.3, Expo Router 58.1.2, Expo Image 58.0.19, Safe Area Context 5.11.1이며 Node 26.13.0과 npm.cmd 11.20.0을 확인했다. 패키지 engines의 Node 교집합에 해당하는 LTS 24.x(24.3 이상)를 CI 후보로 두고 EAS 이미지와 검증한다.
+- **App 확인** `app.json`은 portrait, 자동 UI 스타일, `linubapp` scheme, Expo Router·splash 플러그인, typedRoutes·React Compiler 실험, Android predictive back false, 예제 아이콘 및 웹 서버 출력이다. 네이티브 디렉터리, EAS 프로필, 앱 ID 및 인증/스토리지 패키지 직접 선언은 확인되지 않았다. `tsconfig.json`은 strict, `@/* → src/*`, `@/assets/* → assets/*`다. `src/app/_layout.tsx`에 splash/테마와 `components/app-tabs.tsx`의 Home/Explore NativeTabs 예제가 있고 웹 대응 파일도 있다. 실행 검증은 사용자 제공 상태이며 이번 조사에서 앱을 실행하지 않았다.
+- **FE 확인** `Vite 6 / React 19 / JavaScript JSX / React Router 7 / styled-components 6 / Axios`를 `package.json`에서 확인했다. Vercel SPA rewrite, `vite.config.js`의 `@` 별칭과 global=window, `VITE_BACKEND_URL`을 사용한다. `src/main.jsx`가 Auth/Toast/CompareQueue/ExamFree/ProblemReview Context와 CSS를 연결하고, `pages`는 `components` 트리, `apis` 도메인 모듈과 `utils`·`constants`를 조립한다. 주요 API 함수는 동사+자원, 핸들러는 handle 접두사, 스타일은 `import * as S`를 사용한다. 서버 데이터는 화면별 effect/state에 대부분 위치한다. `localStorage`/sessionStorage 사용은 src 검색에서 발견되지 않았고 인증 영속성은 쿠키에 의존한다. 브라우저 결합 상세는 아래 재사용 표를 따른다.
+- **작업 환경** PowerShell에서 npm.ps1 실행 정책 제한이 있어 npm.cmd로 버전을 확인했다. 현재 Windows는 iOS 네이티브 실행 검증 제약이 있으며 adb는 PATH에서 검출되지 않았다. Android는 기존 실행 환경을 재검증한 뒤 기준 기기로 사용한다. 실제 EAS credentials·환경 분기·기기 등록은 착수 후 확인한다.
+
+## 기술 스택 선정
+
+현재 SDK 기준 API·공식 지원과 저장소 릴리스 기록을 확인했다. 정확한 조합으로의 설치, New Architecture·React Compiler·기기 실행은 후속 단계의 검증 조건이다. Expo 패키지 버전 확인에는 설치된 `node_modules/expo/bundledNativeModules.json`도 사용했다.
+
+| 역할 | 확정안 | 근거 및 대안 |
+| --- | --- | --- |
+| 앱 런타임 | 기존 RN 0.88 / Expo SDK 58 / React 19 / TS strict | 현재 템플릿과 CNG를 우선, SDK 변경은 필요성과 회귀 근거가 있을 때. [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/) |
+| 내비게이션 | 기존 Expo Router, Stack + JS Tabs | 파일 라우팅·typed routes, 시험 하단바 숨김 및 접근 제어 조합 지원. 템플릿 NativeTabs와 Drawer 비교는 [DESIGN](04-DESIGN.md#내비게이션-선정). [Router SDK](https://docs.expo.dev/versions/v58.0.0/sdk/router/), [Protected routes](https://docs.expo.dev/router/advanced/protected/) |
+| 스타일 | RN StyleSheet와 타입이 있는 토큰 | CSS DOM 의존을 해소하고 별도 스타일 런타임을 줄인다. styled-components/native는 공식 RN 사용법과 릴리스가 확인되나 FE의 CSS 변수·미디어쿼리·표 CSS는 직접 가져올 수 없어 초기 비용 이득이 적다. [StyleSheet 0.88](https://reactnative.dev/docs/0.88/stylesheet), [styled-components Native](https://styled-components.com/docs/basics#react-native), [릴리스](https://github.com/styled-components/styled-components/releases) |
+| 전역 UI 상태 | React Context·useReducer·화면 local state | 세션과 토스트만 전역, 비교 큐/풀이 드래프트는 기능 범위로 둔다. Zustand는 공식 문서와 릴리스가 확인되며 독립 셀렉터가 필요한 실제 병목 시에만 검토한다. [Zustand docs](https://zustand.docs.pmnd.rs/getting-started/introduction), [릴리스](https://github.com/pmndrs/zustand/releases) |
+| 서버 상태 | TanStack Query v5 | paged lists, 요청 병합·취소, 시험/내 정보/알림 갱신에 사용. 앱 foreground와 연결 상태는 RN 연동을 구현한다. effect 단독은 화면별 경합 방어가 반복된다. [RN 가이드](https://tanstack.com/query/latest/docs/framework/react/react-native), [릴리스](https://github.com/TanStack/query/releases) |
+| HTTP | RN fetch + 앱 전용 클라이언트 | Base URL, status/empty/json 처리, AbortSignal, Bearer 갱신 조정이 한곳에 있다. 기존 Axios 인터셉터의 오류 분류와 동시 갱신 설계를 참고한다. 네이티브 multipart와 파일 전송은 별도 계약 검증을 수행한다. [RN Networking](https://reactnative.dev/docs/0.88/network), [Axios 문서](https://axios-http.com/docs/intro), [릴리스](https://github.com/axios/axios/releases) |
+| 보안 저장 | Access Token 메모리, Expo SecureStore | 승인된 B-01의 refresh와 갱신 진행 표시를 보관. Expo 58 권장 ~58.0.4. 플랫폼 백업·재설치 정책과 삭제 확인. [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/) |
+| 로컬 저장 | F-APP-05 진행 메타데이터용 AsyncStorage | 승인된 프로세스 종료 복구에 필요하다. 메타데이터만 저장하며 사용자 비밀과 비공개 원문은 영속 query cache에 넣지 않는다. Expo 목록 2.2.0. [AsyncStorage](https://react-native-async-storage.github.io/async-storage/docs/usage/), [릴리스](https://github.com/react-native-async-storage/async-storage/releases) |
+| 파일·클립보드·연결 | 기존 expo-image, 필요한 단계에 SDK 호환 FileSystem, Sharing, ImagePicker, DocumentPicker, Clipboard, NetInfo | 적용 지점은 [INTEGRATION](02-INTEGRATION.md#파일-이미지-및-민감자료) 및 [DESIGN](04-DESIGN.md). NetInfo는 offline 표시 및 Query onlineManager, expo-image는 썸네일에 사용. [Expo NetInfo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/netinfo/), [Expo Image SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/image/), [Expo Clipboard SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/clipboard/) |
+| 패키지·빌드 | npm lock + EAS Build/Submit + CNG | 현 lock 유지, native 요구를 app config/plugin으로 선언. 필요 시 로컬 Android Development Build와 EAS iOS 빌드, OTA는 호환 정책 확정 뒤. [EAS Build](https://docs.expo.dev/build/introduction/), [Development Builds](https://docs.expo.dev/develop/development-builds/introduction/) |
+
+## 모듈과 상태 책임
+
+```text
+src/
+  app/              # routes, layouts, route param / guard
+  features/
+    home/ auth/ dictionary/ search/ exam/ learning/
+    community/ notifications/ account/ contribution/ support/ guide/
+  components/ui/   # Input, Button, EmptyState, Screen, feedback
+  components/content/ # Markdown, CodeBlock, image / attachment presentation
+  api/              # request client, errors, paging/serialization
+  theme/            # semantic colors, typography, spacing, metrics
+  config/           # validated public environment
+  utils/            # measured shared pure utilities
+```
+
+경로별 파일은 [DESIGN](04-DESIGN.md#라우터-파일-구조)에 둔다. 경로는 입력 파라미터 검사와 screen 조립만 수행한다. 기능 폴더에는 실제 필요한 화면·컴포넌트·query/mutation·타입·순수 규칙만 생성한다. auth가 session과 갱신을 소유한다. `api`는 auth의 요청 토큰/갱신 계약을 주입받되 화면을 import하지 않고, 개별 feature API는 DTO와 query key를 관리한다. UI 컴포넌트는 feature를 역참조하지 않는다. API DTO·enum과 view model을 경계에서 변환한다. 국소 DTO는 기능 모듈에 두고 공통 Page와 ApiError처럼 실제 공유 계약만 API 계층에 둔다.
+
+| 상태 | 소유자 및 수명 | 갱신 기준 |
+| --- | --- | --- |
+| 인증 | 루트 AuthProvider와 reducer. [상태 전이](#모바일-인증-상태와-http-client) 참조 | session generation·userId별 요청, query 및 로컬 데이터를 분리 |
+| 공개 정보 | Query 키 예시 `['dictionary','detail',id]`, `['search',type,keyword,page]` | AbortSignal, 조건 전환 시 stale 응답 격리, 조회만 재시도. 목록 staleTime은 초기 60초 제안. 정적 콘텐츠는 번들 |
+| 개인 서버 정보 | `['user',userId,'notifications']`, 세션·메모·문의 등 기능별 키. 문의 비밀번호 조회는 메모리 요청 | mutation 성공 후 상세 갱신·관련 목록 invalidate. 알림은 화면 진입/수동 갱신, 시험 세션은 복귀 즉시 확인 |
+| 화면/드래프트 | 입력값, 탭, 문제 번호와 로컬 선택은 화면. 비교 큐는 사전 흐름, 자유·복습은 시험 흐름에서 명시적 종료까지 | [학습 진행 복구](#학습-진행-복구)에서 저장 스키마와 수명 관리 |
+| 표시 시간·연결 | AppState, 화면 포커스, NetInfo는 공통 wiring. 문항별 미반영 상태는 해당 화면 | foreground에서 경과 시간을 서버 세션으로 보정. 오프라인 중 서버 변경 버튼에 상태를 표시하고 요청을 자동 큐에 넣지 않는다 |
+
+환경과 배포별 값의 검증은 [개발 및 배포 환경](#개발-및-배포-환경)에서 관리한다.
+
+## 독립 재사용
+
+| 수준 | FE 코드와 판단 |
+| --- | --- |
+| 거의 그대로 | `utils/scoreCalculator.js` 순수 점수 계산, `utils/stringUtil.js` 순수 문자열 확인, enum 표기의 상수 데이터. TS 타입과 실제 사용처 및 단위 테스트를 붙여 앱으로 독립 반영 |
+| 일부 수정 | `utils/dateFormatter.js` 시간 포맷은 순수화 가능하며 날짜 파싱의 시간대는 수정. `contexts/compareQueueContext.jsx` 최대 2·동일 타입 정책을 순수 reducer로 이식. `examEntry/scopeSection`의 선택 규칙, `problemRequest`의 폼 모델과 검증을 TS로 재정리. `constants/sectionConfig.js`는 DOM 컴포넌트 결합을 제거하고 데이터별 조건을 참고 |
+| 설계만 참고 | `apis/instance.js`의 single-flight, AuthContext의 부팅 시 복구 순서, 화면별 상태·문구, `utils/*Styler.js` 의미별 토큰 매핑. API ID와 필드는 [INTEGRATION](02-INTEGRATION.md)을 기준으로 작성 |
+| 네이티브 재구현 | React Router history/DOM, styled CSS와 HTML 표, resize observer/canvas ForceGraph, Portal·document 이벤트, navigator.clipboard, file input·object URL, xterm(제외)과 `frameUtils.isEmbedded`. ReactMarkdown의 웹 렌더러 대신 문법 AST와 제한된 RN 컴포넌트 매핑. 안내·약관 JSX는 텍스트와 구조를 옮긴다. [remark 릴리스](https://github.com/remarkjs/remark/releases) |
+
+## 성능, 운영 및 위험
+
+- 페이지 기반 API는 FlatList/SectionList로 스크롤을 이어가고, refresh와 pagination 로딩을 구분한다. 긴 코드와 표는 본문 스크롤과 충돌하지 않게 제한한다. 이미지 디코딩·그래프 노드 상한을 실데이터 규모의 격리 fixture 및 중급 Android에서 프로파일링한다. 글리프·큰 글씨가 로딩 화면을 바꾸지 않게 폰트 준비 상태를 관리한다.
+- 플랫폼 파일은 동일 계약에서 Native 차이가 발생하는 부분에만 `.android.ts`/`.ios.ts`로 분리한다. 양 플랫폼 공통 코드를 정상 진입 경로로 유지한다. Expo Go는 템플릿과 번들 모듈 smoke, Development Build는 앱 ID·네이티브 설정·실기기 통합, preview/release는 서명·권한·스토어 배포 동작에 사용한다.
+- CNG는 `app.json`/config plugins 기준으로 설정한다. 개발 클라이언트, 내부 preview, production 3개 EAS 프로필을 설계하고 Android applicationId·iOS bundle identifier, signing, owner/projectId와 버전 증가 정책을 승인 후 설정한다. 기기 연결·딥링크·공유 검증은 [ROADMAP](05-ROADMAP.md)에서 추적한다.
+- **R-ARCH-01 (P1)** SDK 패키지 해석과 새 네이티브 모듈은 Expo Go/Development/Release의 동작 차이를 만든다. 변경별 Expo 호환 체크와 플랫폼별 development build 확인을 완료 조건으로 둔다. RuntimeVersion을 정의하기 전 OTA 배포를 보류한다.
+- **R-ARCH-02 (P1)** 앱 종료·연결 손실 때 자유 풀이/복습/출제 메모리가 사라지고 서버 작업이 중복될 수 있다. 자유·복습은 [학습 진행 복구](#학습-진행-복구)를 적용하고 서버 mutation 결과는 조회로 확인한다. 백그라운드 강제 종료와 계정 전환 fixture에서 UI 및 데이터 소유권을 검증한다.
+- **R-ARCH-03 (P1)** 미인가 링크 및 계정 데이터 섞임은 앱 라우트와 Query 캐시 경계에서 발생할 수 있다. 인증 복구 전 보호 경로 렌더를 기다리고, logout 시 scope를 폐기하며 앱 링크/취소/만료 테스트를 한다. 통신·자료 위험은 [INTEGRATION](02-INTEGRATION.md)을 기준으로 한다.
+## 모바일 인증 상태와 HTTP Client
+
+확정 스택과 feature 구조를 사용한다. `features/auth`가 session reducer, SecureStore adapter, 갱신 coordinator, auth API를 소유한다. `api`는 endpoint 정책 및 HTTP 분류를 담당하며 auth 구현은 조립 지점에서 주입한다. 출제·지원·커뮤니티 안전과 계정 삭제의 query·mutation·DTO는 각 feature 모듈에 위치한다. 공통 content renderer는 화면/계정 의존을 갖지 않는다. 서버 로그인·갱신 계약은 [B-01](02-INTEGRATION.md#b-01-모바일-인증-계약)을 따른다.
+
+| 앱 상태 | 입력과 전환 | 화면 및 데이터 경계 |
+| --- | --- | --- |
+| booting | 설치 표식·SecureStore 읽기 → 자격 부재 시 anonymous → 있으면 세션 갱신 후 me | 보호 스택 마운트 전 splash/로딩 |
+| anonymous | 가입 후 로그인 화면, 로그인·/me 성공 및 credential 저장 확인 후 authenticated | 공개 탭과 로그인만, 사용자 query 미생성 |
+| authenticated | 화면 진입 GET·mutation, Access 만료/정형 401 시 refreshing | 현재 세대 키로만 개인 자료 접근 |
+| refreshing | 요청마다 시작하지 않고 같은 세대의 Promise 공유. 성공 후 대기한 안전 읽기 재시도, 불확실하면 recoverable 또는 reauthRequired | 새 사용자 확인이 필요한 부팅 중에는 보호 화면 대기. 기존 화면은 전송 잠금/상태 안내 |
+| recoverable | 오프라인/일시 장애이면 만료와 구별. 연결 복구 후 명시적 재시도. 갱신이 전송되었는지 확인할 수 없다면 재인증 안내 | 사용자의 암호화 저장값과 비민감 복구 메타는 보존. 새 세션 확인 전 상세·보호 자료를 복구하지 않음 |
+| reauthRequired | 세션 거절·만료·재사용 감지, 또는 응답 유실로 교체 확인 불가 | 보안 저장 삭제 및 보호 스택 정리 후 로그인. 같은 사용자의 학습 복구는 적용 정책에 따라 허용하되 세대를 넘어 결과를 재사용하지 않음 |
+| signingOut/switching | 먼저 session generation 증가, 요청 취소, 화면·파일·캐시 제거. 서버 폐기 시도 뒤 로컬 자격 폐기 완료를 확인 | 요청 경합과 늦은 갱신 결과 무시. 새 계정은 cleanup 완료 후 마운트 |
+
+자체 client는 경로·메서드·응답 타입·인증 필요 여부·리플레이 가능 여부를 명시한다. 입력 URI는 검증된 base 아래에 결합하고, 인증은 같은 API origin에만 Bearer를 붙인다. fetch에서 HTTP 상태를 명시적으로 다루고 204/빈 응답, JSON, 다운로드/업로드를 처리한다. JSON decode 오류, offline/timeout/abort, 인증 만료, 권한, 서버 도메인 오류를 구분한다. 401 중 정형 세션 만료 신호만 갱신하고, 회전·로그인·가입은 coordinator를 우회해 갱신 루프를 차단한다. VIEW/READ의 안전한 요청만 토큰 교체 후 최대 한 번 재전송한다. 집계를 바꾸는 A-PROB-15, 폼 제출·선택·업로드·생성은 기본 자동 retry 0이다. 확정된 멱등 키가 있는 서버 작업만 동일 키로 진입하고 정체를 모르는 상태에서 이중 생성하지 않는다. Query focus/online 매니저, AbortSignal, 사용자 세대 폐기를 이용해 백그라운드·수동 갱신을 조정한다.
+
+**SecureStore 정책** Access Token은 메모리, refresh와 갱신 진행 표시를 단일 보안 레코드로 저장한다. 새 refresh를 저장할 때 정상 단계까지 함께 치환한다. Android에서는 앱 제거 시 키 접근이 사라지고 Expo 백업 예외를 유지한다. iOS Keychain 값은 동일 bundle ID 재설치 후 남을 수 있어 샌드박스 설치 표식이 없으면 이전 자격을 삭제하고 새 로그인을 받는다. 기기 간 이전용 Keychain 접근성을 적용하지 않고 앱 활성 시 접근 가능한 SDK 옵션을 P0에서 검증한다. 저장 실패, key unavailable, 재설치 및 백업 복구는 성공 세션으로 간주하지 않는다. 초기에는 생체 인증 옵션을 요구하지 않으며 저장 adapter 경계로 향후 도입을 허용한다. 계정 전환·로그아웃·탈퇴 때 민감 자원 및 토큰 삭제 작업은 세대로 보호한다. [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+
+## 학습 진행 복구
+
+**확정 범위** F-EXAM-02/F-LEARN-02의 선택 및 현재 위치는 F-APP-05가 프로세스 재시작 이후 복구한다. 자유 풀이와 복습 화면에 있던 문제 배열·보기 섞기와 Context 보관은 현재 정적 FE 구현이며, 복습 응답의 `ProblemReviewResponse`에서는 오답 기록 ID와 문항 ID가 다르다. 모의시험은 기존 서버 세션으로만 읽어온 상태를 표시한다.
+
+- **저장 형식** AsyncStorage에서 설치·환경·userId·mode로 만든 버전 키를 쓴다(예시 `linub.study.v1:<env>:<userId>:FREE`와 REVIEW). 값에는 schemaVersion, revision, userId, mode, createdAt, savedAt, expiresAt, desiredState, 현재 stable questionId, orderedQuestionIds, orderedOptionIds, optionId 선택값, 열어 둔 해설 여부, 실제 전경 경과 및 freeSessionId/contentVersion 또는 review ProblemWrong IDs를 저장한다. scope 과목 ID/문항 수는 재진입 안내에 필요한 범위로 제한한다. 오답 복습 웹 화면은 선택과 채점 입력을 받지 않으므로 해당 모드는 현재 위치·노출 상태만 유지한다. 원문·정답 내용·개인정보 및 비밀번호를 저장하지 않는다. 초기 보관 제안은 마지막 정상 저장 후 최대 7일과 서버 만료 중 먼저 도달한 시점이다. [Expo AsyncStorage SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/async-storage/)
+- **진행 저장** 시작 확정과 답안 변경·문항 이동·해설 전환에서 debounce하고 modal로 화면을 닫거나 AppState background 때 flush를 요청한다. 한 세대에서 단일 쓰기 큐로 revision 순직렬화하며 사용자/모드별 두 슬롯 중 한 슬롯에 스냅숏 전체를 갱신한다. 복구에서는 형식이 맞는 최신 revision을 채택한다. 강제 종료가 마지막 비동기 쓰기를 중단할 수 있어 마지막 정상 저장 지점을 복구한다. 보관 최대 1개/모드, 같은 사용자가 새 학습을 시작하면 기존 진행 계속/삭제 후 새로 시작을 선택한다.
+- **읽기 및 정리** 로그인 복원과 userId 일치 확인 후 복구 선택을 표시한다. A-STUDY-02/03으로 원문·가시성·타입을 확인하고 서버 데이터의 ID로 옵션을 재정렬한다. 유실/변경된 선택지를 임의로 고르지 않고 안내한다. 서버 미응답이면 로컬 스냅숏 유지 및 재시도, 만료·소유 불일치·지원하지 않는 schema/손상은 삭제와 새로 시작 안내. 완료·명시 종료·로그아웃·계정 전환·탈퇴 때 이전 키를 제거하고 대기 쓰기/응답으로 되살아나지 않게 세대 경계를 적용한다. 같은 사용자 간 기기 동기화는 초기 범위 밖이다.
+- **분리** SecureStore는 대용량 학습 상태를 보관하지 않는다. 서버 스냅숏과 순수 read 계약은 [INTEGRATION](02-INTEGRATION.md#학습-진행-복구-계약)에서 관리한다. 모의시험 복귀는 A-EXAM-08/09 기준으로 상태·응답·경과를 재검증하며, 모의 로컬 답안/타이머로 서버 상태를 덮어쓰지 않는다.
+
+## 시각 관계 그래프 기술 선정
+
+**소스 사실** FE `components/total/graph/index.jsx`는 ForceGraph2D와 ResizeObserver, canvas 라벨, 색상 분류, 드래그/줌/이동 및 노드 선택 후 사전 상세 라우팅을 사용한다. A-DICT-09는 nodes(id/topic/dictionaryType)와 links(source/target)를 제공하며 유형 미지정은 전체, 유형 지정은 DictionaryGraphFlow 및 DictionaryRelationRepository가 유형 노드와 같은 유형 간선을 조회한다. A-DICT-10은 파일 트리 별도 응답이다. 페이지 제한 없는 정적 코드이고 실제 데이터 규모는 미확인이다.
+
+| 선택지 | SDK 및 양 플랫폼 | 판단 |
+| --- | --- | --- |
+| **채택** react-native-svg 15.16.0 + d3-force + 기존 Gesture Handler/Reanimated | SDK 58 bundled 목록과 공식 문서에서 SVG, Gesture Handler, Reanimated 지원 확인. d3-force의 레이아웃 계산은 JS에서 독립 사용. Expo Go 선언은 표준 모듈 기준이며 프로젝트 설치/네이티브 검증은 P0 | SVG의 읽기·브랜드 색·간선과 명시적 터치 목표가 초기 복잡도에 알맞다. SVG 노드 수와 JS layout이 병목이면 동일 위치 모델 유지 후 renderer를 재검토 |
+| Skia 2.14.0 | SDK 58 bundled 목록 및 공식 페이지 확인. 양 플랫폼에서 빌드와 GPU/텍스트 동작은 미실행 | 많은 draw 명령에 유리할 수 있지만 hit-test·오버레이 접근성·텍스트 구현 비용 증가. P0 그래프 기준 실패 시 비교 |
+| RN 특화 그래프 라이브러리, 웹 Canvas 패키지 | 선정 범위에 해당 SDK/신규 아키텍처 및 유지보수·접근성 근거를 충족한 패키지를 확인하지 못함. 기존 ForceGraph2D는 DOM/Canvas 의존 | 화면과 데이터 로직을 분리하고 기존 웹 그래프를 실제 RN 컴포넌트로 이식 |
+
+유형·ID로 입력 정규화하고 중복 노드/알 수 없는 간선을 안전하게 다룬다. A-DICT-09 캐시에 원본을 보관하며 d3가 변형할 배열은 복사한다. d3 layout의 수동 tick을 작은 배치로 나누고 화면 이동/타입 변경 시 작업을 취소한다. layout 좌표는 데이터 버전/유형으로 메모이즈한다. frame마다 JS setState를 호출하지 않고 확대·이동 행렬을 제스처 계층에 둔다. 큰 데이터는 현재 뷰포트 밖 간선을 표시에서만 제외하고 축소 상태에서 라벨 밀도를 줄인다. 타입 영역·인접 관계를 탐색할 수 있도록 전체 논리 그래프 ID를 유지한다. hit test는 좌표를 역변환한 뒤 근접 노드를 구하고 사용자 확대에서 실제 터치 영역을 확보한다.
+
+**검증용 가설** 60/250/1,000 노드와 간선 90/500/2,500의 연결·밀집·고립 fixture를 사용한다. 운영값이 확보되면 이름 길이·관계 분포를 익명화한 fixture 추가. 중급 Android에서 중형 최초 렌더 1초 내 목표, 지속 제스처의 p95 프레임 33ms 이내를 초기 목표로 두고 P0에서 baseline을 갱신한다. 대형은 한쪽 노드 밀집·전체 타입·데이터 교체·이탈 후 메모리/작업 회수, 레이아웃 시간과 첫 draw·min/max zoom·node hit·포커스 순서를 계측한다. iOS 렌더·제스처·VoiceOver는 실기기 게이트다. 시각 그래프는 초기 필수이고 관계 목록은 화면 읽기 보조다. 라이브러리 선택 확정과 실제 컴파일·성능 검증은 별도 상태로 기록한다. [Expo SVG SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/svg/), [Expo Skia SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/skia/), [d3-force](https://d3js.org/d3-force/simulation), [Expo Gesture Handler SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/gesture-handler/), [Expo Reanimated SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/reanimated/)
+
+Markdown은 기존 GFM·줄바꿈을 유지하는 remark AST 계열과 native renderer를 기본으로 하고 HTML 실행을 차단한다. 파일은 승인된 SDK 모듈을 기존 upload/download 계약에 붙인다. 테스트 도구는 jest-expo·RNTL과 Maestro를 단계별 채택한다. 새 의존성의 Hermes Metro 번들 및 React Compiler 호환은 P0/해당 단계에서 확인한다. [remark-gfm](https://github.com/remarkjs/remark-gfm), [Expo unit testing](https://docs.expo.dev/develop/unit-testing/)
+
+## 개발 및 배포 환경
+
+| 환경 | Base URL / 데이터 | 검증 범위 |
+| --- | --- | --- |
+| Local | 개발 PC의 BE 격리 인스턴스와 fixture DB·테스트 메일. `EXPO_PUBLIC_API_BASE_URL`의 예 `http://10.0.2.2:8082`는 Android Emulator 호스트 루프백 별칭 및 BE 설정 포트 기준. Android 실기기는 같은 신뢰 LAN에서 PC의 테스트 주소/포트 또는 USB adb reverse(개발 전용) | 기능·단위 테스트, 기본 연동과 인증/파일 초기 검증. 로컬 HTTPS 우선. HTTP가 필요한 경우 dev build의 제한 개발 allowlist만 사용. 운영 비밀·DB·메일과 독립 |
+| Staging | HTTPS 테스트 origin, 운영과 별개 DB·메일·파일·키·스테이징 계정. 개발 초기 강제하지 않으며 보안 보강·인증 대조가 필요한 P2 통합과 P6 전에 확보 | 실제 기기, TLS 인증서, 세션·파일·스토어 동선·회귀. iOS 환경이 없으면 공통/Android 구현 가능 상태와 iOS 검증 차단을 구분 |
+| Production | 승인 HTTPS origin, 정식 앱 ID·서명·서비스 환경 | 배포 산출물 검사와 정상 운영용. 테스트용 우회/서버 구성·fixture 메일 계정이 번들에 없어야 함 |
+
+iOS 시뮬레이터는 실행하는 Mac의 로컬 주소 또는 테스트 HTTPS에 접근하며, iOS 실기기는 승인된 LAN 테스트/HTTPS origin을 사용한다. 앱은 공개 `EXPO_PUBLIC_API_BASE_URL`과 환경 구분에서 스킴·origin·path prefix를 검증하고, 공개 번들에는 비밀을 넣지 않는다. Android cleartext 정책과 iOS ATS를 release에서 사용하고 개발 예외는 별도 dev 프로필에 한정한다. 스테이징/운영 빌드의 Android manifest, iOS Info.plist, JS bundle을 정적 검사해 cleartext 전역 허용, ATS 예외, localhost/사설 IP·fixture 주소가 섞이지 않았음을 확인한 뒤 서명한 기기에서 TLS·파일·인증을 검증한다. EAS development/preview/production 프로필마다 ID·환경 값을 분리한다. [Android Emulator networking](https://developer.android.com/studio/run/emulator-networking), [Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config), [Apple ATS](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity), [EAS 프로필](https://docs.expo.dev/build/eas-json/)
