@@ -1,6 +1,6 @@
 ﻿# Linub 앱 기술 설계
 
-## 코드 기준점
+## 초기 분석 기준점
 
 - **App 확인** `package.json`, npm `package-lock.json` 및 설치본이 일치한다. Expo 58.1.5, React Native 0.88.2, React 19.3.0, TypeScript 6.0.3, Expo Router 58.1.2, Expo Image 58.0.19, Safe Area Context 5.11.1이며 Node 26.13.0과 npm.cmd 11.20.0을 확인했다. 패키지 engines의 Node 교집합에 해당하는 LTS 24.x(24.3 이상)를 CI 후보로 두고 EAS 이미지와 검증한다.
 - **App 확인** `app.json`은 portrait, 자동 UI 스타일, `linubapp` scheme, Expo Router·splash 플러그인, typedRoutes·React Compiler 실험, Android predictive back false, 예제 아이콘 및 웹 서버 출력이다. 네이티브 디렉터리, EAS 프로필, 앱 ID 및 인증/스토리지 패키지 직접 선언은 확인되지 않았다. `tsconfig.json`은 strict, `@/* → src/*`, `@/assets/* → assets/*`다. `src/app/_layout.tsx`에 splash/테마와 `components/app-tabs.tsx`의 Home/Explore NativeTabs 예제가 있고 웹 대응 파일도 있다. 실행 검증은 사용자 제공 상태이며 이번 조사에서 앱을 실행하지 않았다.
@@ -18,13 +18,32 @@
 | 스타일 | RN StyleSheet와 타입이 있는 토큰 | CSS DOM 의존을 해소하고 별도 스타일 런타임을 줄인다. styled-components/native는 공식 RN 사용법과 릴리스가 확인되나 FE의 CSS 변수·미디어쿼리·표 CSS는 직접 가져올 수 없어 초기 비용 이득이 적다. [StyleSheet 0.88](https://reactnative.dev/docs/0.88/stylesheet), [styled-components Native](https://styled-components.com/docs/basics#react-native), [릴리스](https://github.com/styled-components/styled-components/releases) |
 | 전역 UI 상태 | React Context·useReducer·화면 local state | 세션과 토스트만 전역, 비교 큐/풀이 드래프트는 기능 범위로 둔다. Zustand는 공식 문서와 릴리스가 확인되며 독립 셀렉터가 필요한 실제 병목 시에만 검토한다. [Zustand docs](https://zustand.docs.pmnd.rs/getting-started/introduction), [릴리스](https://github.com/pmndrs/zustand/releases) |
 | 서버 상태 | TanStack Query v5 | paged lists, 요청 병합·취소, 시험/내 정보/알림 갱신에 사용. 앱 foreground와 연결 상태는 RN 연동을 구현한다. effect 단독은 화면별 경합 방어가 반복된다. [RN 가이드](https://tanstack.com/query/latest/docs/framework/react/react-native), [릴리스](https://github.com/TanStack/query/releases) |
-| HTTP | RN fetch + 앱 전용 클라이언트 | Base URL, status/empty/json 처리, AbortSignal, Bearer 갱신 조정이 한곳에 있다. 기존 Axios 인터셉터의 오류 분류와 동시 갱신 설계를 참고한다. 네이티브 multipart와 파일 전송은 별도 계약 검증을 수행한다. [RN Networking](https://reactnative.dev/docs/0.88/network), [Axios 문서](https://axios-http.com/docs/intro), [릴리스](https://github.com/axios/axios/releases) |
+| HTTP | `expo/fetch` + 앱 전용 클라이언트 | Base URL, status/empty/json 처리, AbortSignal, Bearer 갱신 조정이 한곳에 있다. 기존 Axios 인터셉터의 오류 분류와 동시 갱신 설계를 참고한다. 네이티브 multipart와 파일 전송은 해당 전송 계약을 따른다. [P1 연동](02-INTEGRATION.md#p1-환경과-http-client), [Axios 문서](https://axios-http.com/docs/intro), [릴리스](https://github.com/axios/axios/releases) |
 | 보안 저장 | Access Token 메모리, Expo SecureStore | 승인된 B-01의 refresh와 갱신 진행 표시를 보관. Expo 58 권장 ~58.0.4. 플랫폼 백업·재설치 정책과 삭제 확인. [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/) |
 | 로컬 저장 | F-APP-05 진행 메타데이터용 AsyncStorage | 승인된 프로세스 종료 복구에 필요하다. 메타데이터만 저장하며 사용자 비밀과 비공개 원문은 영속 query cache에 넣지 않는다. Expo 목록 2.2.0. [AsyncStorage](https://react-native-async-storage.github.io/async-storage/docs/usage/), [릴리스](https://github.com/react-native-async-storage/async-storage/releases) |
 | 파일·클립보드·연결 | 기존 expo-image, 필요한 단계에 SDK 호환 FileSystem, Sharing, ImagePicker, DocumentPicker, Clipboard, NetInfo | 적용 지점은 [INTEGRATION](02-INTEGRATION.md#파일-이미지-및-민감자료) 및 [DESIGN](04-DESIGN.md). NetInfo는 offline 표시 및 Query onlineManager, expo-image는 썸네일에 사용. [Expo NetInfo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/netinfo/), [Expo Image SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/image/), [Expo Clipboard SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/clipboard/) |
 | 패키지·빌드 | npm lock + EAS Build/Submit + CNG | 현 lock 유지, native 요구를 app config/plugin으로 선언. 필요 시 로컬 Android Development Build와 EAS iOS 빌드, OTA는 호환 정책 확정 뒤. [EAS Build](https://docs.expo.dev/build/introduction/), [Development Builds](https://docs.expo.dev/develop/development-builds/introduction/) |
 
 ## 모듈과 상태 책임
+
+### P1에서 구현한 구조
+
+| 경로 | 책임 |
+| --- | --- |
+| `src/app/_layout.tsx`, `(tabs)`, `about.tsx`, `+not-found.tsx` | 로컬 폰트 준비와 루트 Stack, 다섯 탭 및 Stack 화면 조립 |
+| `src/features/{home,dictionary,exam,community,account}` | 각 탭 진입 화면과 앱 버전 안내. 화면에서 입력값과 일시적인 UI 상태를 소유한다. |
+| `src/components/{ui,layout,feedback}`, `src/theme` | RN 기반 공통 컴포넌트, 레이아웃, 상태 표현 및 토큰. 가상 목록이 필요한 화면은 `Screen`을 사용한다. |
+| `src/providers/AppProviders.tsx`, `src/query` | 밝은 Navigation 테마, 시스템 바, QueryClient 및 화면 피드백 Provider. AppState와 NetInfo 구독을 루트의 수명에 맞춰 해제한다. |
+| `src/config`, `src/api`, `src/utils` | 공개 환경 검사, fetch·공통 오류·Spring Page, 서울 시간 표시 및 파일 정책. 이전 P0-T 파일 정책의 소비자도 `utils/files.ts`를 사용한다. |
+| `src/dev`, `src/spikes` | 네이티브 개발 모드의 명시적 opt-in 도구와 기존 P0-T 구현. Home에서 별도의 전체 화면 도구를 열며 하단 탭과 라우트 트리에는 도구 항목을 추가하지 않는다. |
+
+`AppProviders`는 앱당 한 QueryClient를 만든다. Toast는 React Context와 reducer의 짧은 대기열에 보관한다. 새 기능에서는 필요한 화면에서 인라인 상태와 Toast를 선택한다. 갱신 중인 화면은 기존 데이터를 보존하는 방향으로 구현한다. 화면 전환, 입력과 로딩 표시의 스타일은 [DESIGN](04-DESIGN.md#p1-공통-ui-사용-규칙)을 따른다.
+
+`createQueryClient`는 기본 staleTime 60초로 시작하고 각 데이터의 갱신 주기를 화면에서 지정할 수 있다. Query와 Mutation의 재시도는 기본 비활성이다. 순수 조회에만 `safeReadRetry`를 넣어 네트워크·timeout·502/503/504에서 최대 한 번 다시 시도한다. 조회처럼 보이는 상태 변경 GET도 기본값을 유지한다. 포그라운드·연결 복구에서는 활성 stale 데이터가 갱신될 수 있다. Expo Go의 loopback 조회 fixture와 온라인 상태는 개발 Showcase에서 확인할 수 있다. [TanStack Query React Native](https://tanstack.com/query/v5/docs/framework/react/react-native)
+
+`publicQueryKey`는 환경과 origin을, `privateQueryKey`는 그에 더해 userId와 generation을 포함한다. P2에서는 로그아웃·계정 전환에서 세대를 먼저 바꾸고 `removePrivateQueries`로 이전 세대의 요청을 취소·정리한다. 읽기 함수는 Query의 signal을 공통 HTTP Client까지 전달한다. query cache는 프로세스 메모리에 있다. 자격증명, 갱신 조정과 토큰 저장은 [P2 인증 계약](#모바일-인증-상태와-http-client)을 따른다.
+
+### 단계별 목표 구조
 
 ```text
 src/
@@ -138,10 +157,12 @@ Windows의 Android 17/API 37 `Medium_Phone` x86_64, Expo Go 58.0.7 개발 번들
 
 ## 개발 및 배포 환경
 
+P1은 `.env.example`과 `config/environment.ts`를 기준으로 Local, Staging, Production의 공개 설정을 검증한다. 변수와 연결 방법은 [INTEGRATION](02-INTEGRATION.md#p1-환경과-http-client)에 기록한다. CNG의 밝은 표면·스플래시·Android 키보드 resize와 navigation bar는 `app.json`에서 관리한다. 정식 앱 ID와 EAS 프로젝트 연결은 이후에 확정한다.
+
 | 환경 | Base URL / 데이터 | 검증 범위 |
 | --- | --- | --- |
-| Local | 개발 PC의 BE 격리 인스턴스와 fixture DB·테스트 메일. `EXPO_PUBLIC_API_BASE_URL`의 예 `http://10.0.2.2:8082`는 Android Emulator 호스트 루프백 별칭 및 BE 설정 포트 기준. Android 실기기는 같은 신뢰 LAN에서 PC의 테스트 주소/포트 또는 USB adb reverse(개발 전용) | 기능·단위 테스트, 기본 연동과 인증/파일 초기 검증. 로컬 HTTPS 우선. HTTP가 필요한 경우 dev build의 제한 개발 allowlist만 사용. 운영 비밀·DB·메일과 독립 |
+| Local | 개발 PC의 BE 격리 인스턴스와 fixture DB·테스트 메일. `EXPO_PUBLIC_API_BASE_URL`의 예 `http://10.0.2.2:8082`는 Android Emulator 호스트 루프백 별칭 및 BE 설정 포트 기준. Android 실기기는 신뢰 LAN의 테스트 HTTPS origin 또는 USB adb reverse(개발 전용) | 기능·단위 테스트, 기본 연동과 인증/파일 초기 검증. 로컬 HTTPS 우선. HTTP가 필요한 경우 dev build의 제한 개발 allowlist만 사용. 운영 비밀·DB·메일과 독립 |
 | Staging | HTTPS 테스트 origin, 운영과 별개 DB·메일·파일·키·스테이징 계정. 개발 초기 강제하지 않으며 보안 보강·인증 대조가 필요한 P2 통합과 P6 전에 확보 | 실제 기기, TLS 인증서, 세션·파일·스토어 동선·회귀. iOS 환경이 없으면 공통/Android 구현 가능 상태와 iOS 검증 차단을 구분 |
 | Production | 승인 HTTPS origin, 정식 앱 ID·서명·서비스 환경 | 배포 산출물 검사와 정상 운영용. 테스트용 우회/서버 구성·fixture 메일 계정이 번들에 없어야 함 |
 
-iOS 시뮬레이터는 실행하는 Mac의 로컬 주소 또는 테스트 HTTPS에 접근하며, iOS 실기기는 승인된 LAN 테스트/HTTPS origin을 사용한다. 앱은 공개 `EXPO_PUBLIC_API_BASE_URL`과 환경 구분에서 스킴·origin·path prefix를 검증하고, 공개 번들에는 비밀을 넣지 않는다. Android cleartext 정책과 iOS ATS를 release에서 사용하고 개발 예외는 별도 dev 프로필에 한정한다. 스테이징/운영 빌드의 Android manifest, iOS Info.plist, JS bundle을 정적 검사해 cleartext 전역 허용, ATS 예외, localhost/사설 IP·fixture 주소가 섞이지 않았음을 확인한 뒤 서명한 기기에서 TLS·파일·인증을 검증한다. EAS development/preview/production 프로필마다 ID·환경 값을 분리한다. [Android Emulator networking](https://developer.android.com/studio/run/emulator-networking), [Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config), [Apple ATS](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity), [EAS 프로필](https://docs.expo.dev/build/eas-json/)
+iOS 시뮬레이터는 실행하는 Mac의 로컬 주소 또는 테스트 HTTPS에 접근하며, iOS 실기기는 테스트 HTTPS origin을 사용한다. 앱은 공개 `EXPO_PUBLIC_API_BASE_URL`의 스킴과 origin을 검증한다. Android cleartext 정책과 iOS ATS를 release에서 사용하고 개발 예외는 별도 dev 프로필에 한정한다. 스테이징/운영 빌드의 Android manifest, iOS Info.plist, JS bundle을 정적 검사해 cleartext 전역 허용, ATS 예외, localhost/사설 IP·fixture 주소가 섞이지 않았음을 확인한 뒤 서명한 기기에서 TLS·파일·인증을 검증한다. EAS development/preview/production 프로필마다 ID·환경 값을 분리한다. [Android Emulator networking](https://developer.android.com/studio/run/emulator-networking), [Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config), [Apple ATS](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity), [EAS 프로필](https://docs.expo.dev/build/eas-json/)

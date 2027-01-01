@@ -1,4 +1,4 @@
-﻿# Linub 앱 분석 체크포인트
+# Linub 앱 분석 체크포인트
 
 전체 분석 상태 **COMPLETED**  
 마지막 갱신 2026-12-31T05:25:39.702Z
@@ -194,3 +194,156 @@ Windows Android SDK/ADB 경로와 기존 AVD `Medium_Phone`을 찾았다. 첫 �
 **재개 지점** P1 공통 기반은 별도 승인 후 시작할 수 있다. 코드 재사용 및 스파이크 제거 계획은 [아키텍처](03-ARCHITECTURE.md#p0-t에서-검증한-코드의-적용-범위)에 기록했다. P0-S1·P0-S2 실제 격리 BE 통합, A-STUDY-01–03, A-MEDIA-03 활성화 시 경로 검토, Android 실기기와 iOS, `@ModelAttribute` 및 실제 사용자 권한은 각 단계에서 확인한다. 재현은 [로드맵](05-ROADMAP.md#p0-t-실행과-후속-검증)을 따른다.
 
 **최종 Git** 세 HEAD는 위 시작 기준과 일치한다. Linub-FE 0개, Linub-BE 0개, Linub-App 26개가 최종 작업 트리 변경 수다. P0-S1·P0-S2의 실제 격리 서버 검증 상태는 대기다.
+
+## P1 애플리케이션 공통 기반
+
+**공통 기반 COMPLETED** · 최종 갱신 2027-01-01T05:20:16+09:00. 실행 검증의 기준은 Android 에뮬레이터의 Expo Go다. Development Build, Android 실기기, iOS 및 격리 백엔드 연동은 아래 상태를 따로 관리한다.
+
+### P1 단계별 결과
+
+| 단계 | 코드 상태 | 작업 결과와 근거 |
+| --- | --- | --- |
+| P1.0 | COMPLETED | `src/app`과 `src/features`의 책임을 분리하고 참조를 확인한 Expo 템플릿을 정리했다. [실제 구조](03-ARCHITECTURE.md#p1에서-구현한-구조) |
+| P1.1 | COMPLETED | FE 색상 기반 의미 토큰, 라이트 테마, 간격과 레이아웃 기준. 명암 대비 단위 시험과 좁은 화면 시각 검증. [UI 규칙](04-DESIGN.md#p1-공통-ui-사용-규칙) |
+| P1.2 | COMPLETED | FE SVG 원본과 앱·adaptive·splash PNG, 공식 TTF 5개 및 라이선스. Expo Go에서 5/5 로드, 한글·영문·숫자·고정폭 예시, 앱 정보에서 고지 열기를 확인했다. 독립 앱의 론처·스플래시는 Development Build나 서명 빌드에서 확인한다. |
+| P1.3 | COMPLETED | `components/ui`의 공통 컨트롤 15개. Showcase의 입력·선택 전환, 버튼 loading의 추가 동작 억제와 disabled 상태를 확인했다. |
+| P1.4 | COMPLETED | `components/feedback`의 로딩·스켈레톤·빈 상태·오류·오프라인·Toast·확인 대화창. Toast 발행과 자동 종료, Android Back과 버튼을 통한 Dialog 닫기를 확인했다. |
+| P1.5 | COMPLETED | `Screen`, `ScrollScreen`, `AppHeader`와 tab landing. 실제 Android 키보드에서 입력과 오류가 보이고 콘텐츠·탭·시스템 inset이 겹치지 않음을 확인했다. |
+| P1.6 | COMPLETED | Root Stack과 JS Tabs 5개, `/about`, `+not-found`. 탭과 Stack 전환, 시스템 Back, 잘못된 딥링크의 홈 복귀를 Android에서 확인했다. |
+| P1.7 | COMPLETED | `.env.example`, Local/Staging/Production origin 검사와 명시적 설정 오류. 실제 서비스 origin은 상위 공개 환경에서 지정한다. |
+| P1.8 | COMPLETED | `expo/fetch`의 JSON 클라이언트, `ApiError`, AbortSignal·timeout·Spring 응답·인증 주입 계약. Node 단위 시험과 Expo Go 루프백 정상 응답·302 차단을 확인했다. [연동 계약](02-INTEGRATION.md#p1-환경과-http-client) |
+| P1.9 | COMPLETED | Query v5의 캐시·재시도·취소, NetInfo와 AppState, 공개·세션 키. 실제 연결 해제·복구에서 조회 캐시 유지와 갱신을 확인했다. |
+| P1.10 | COMPLETED | `utils/format.ts`의 서울 시간·숫자·크기, `utils/files.ts`의 P0-T 공유 정책, `api/page.ts`의 Spring Page. 기존 P0-T 단위 9개를 함께 통과했다. |
+| P1.11 | COMPLETED | Home에서 opt-in Showcase, P0-T 모달과 그래프 진입 회귀, Android 릴리스 JS에서 개발 도구와 fixture 제외를 확인했다. |
+| P1.12 | COMPLETED | Node 25개, 타입·lint·SDK 검사, 라우트 및 import 구조, Android Expo Go·release JS·CNG, 감사 결과와 문서·Git 변경 범위를 확인했다. |
+
+**추가 의존성** `@tanstack/react-query@5.109.0`는 서버 상태, `@react-native-community/netinfo@12.0.1`은 연결 신호, `expo-navigation-bar@58.0.4`는 Android 시스템 바와 CNG 설정에 사용한다. [의존성 감사 7건](05-ROADMAP.md#p1-의존성-감사)
+
+**설계 조정** Expo Router 58의 생성 타입에서 그룹 홈이 `/index`로 표시돼 `src/config/navigation.ts`에 실제 경로 `/`를 한곳에 정의했다. Stack 동작용 `/about`에 앱 버전과 폰트 고지를 배치했다. 320dp 화면과 Android 글자 1.75배 조합에서 확인한 아이콘과 탭명 잘림은 Material Symbol 고정 크기 이미지와 폭 기준의 탭 라벨 배율로 처리했다. [라우트 및 공통 UI](04-DESIGN.md#p1-공통-ui-사용-규칙)
+
+### P1 검증과 증적
+
+- Node 26.13.0, npm 11.20.0, Expo 58.1.5, React Native 0.88.2, React 19.3.0, Router 58.1.2에서 검증했다. `npm.cmd test`는 신규 P1 16개와 기존 P0-T 9개를 통과했다. Expo Agent CLI의 `typecheck`, `lint`, `install --check`가 통과했다. 소스의 TypeScript 62개에서 순환 의존성과 공통 컴포넌트의 feature 역참조를 검사했다. 라우트 파일의 공개 경로 6개와 Markdown 참조를 점검했다.
+- Android 17/API 37의 `Medium_Phone` x86_64, Expo Go 58.0.7에서 실행했다. 지연·오프라인 동안 기존 데이터를 유지하고 재연결 뒤 읽기를 갱신했다. 복구 뒤 `expo/fetch`의 로컬 302를 별도로 검증했다. 원래 fixture 경로에 초기 요청과 1회 재시도가 도착했고 목적지 요청은 0건이었다. Expo Agent CLI smoke는 번들 검사까지 통과했으며 JS 디버거 attach에서 판단 불가 상태로 종료했다. 실제 동작은 ADB UI 조작과 스크린샷으로 확인했다.
+- Android 기본 화면과 UI 증적은 [홈과 개발용 진입점](screenshots/p1-home.png), [앱 정보](screenshots/p1-about.png), [좁은 화면·큰 글자·기기 다크 모드](screenshots/p1-narrow-dark.png), [토큰](screenshots/p1-showcase-tokens.png), [입력과 오류](screenshots/p1-showcase-input.png), [확인 Dialog](screenshots/p1-showcase-dialog.png)에 담았다.
+- Android release JS export에 production 환경 구분과 두 개발 opt-in을 동시에 주입했다. JS와 소스 맵에서 개발 진입점, fixture 표식, 로컬 mock 주소 및 감사 대상의 전이 모듈을 검사했다. 폰트 라이선스가 포함됐고 검사한 토큰·개인 키 표식은 발견되지 않았다. [재현 명령](05-ROADMAP.md#p1-재현-절차)
+- 격리 사본의 CNG는 통과했다. 임시 앱 ID와 `expo-dev-client` 설치를 격리 사본에 적용했고, Gradle이 기존 Android SDK에 NDK 27.1.12297006을 설치했다. `:app:assembleDebug`는 `expo-constants@58.0.16`의 `get-app-config-android.gradle:19`에서 `project.android.libraryVariants` 평가 오류로 중단됐다. APK 설치와 독립 앱 실행은 **BLOCKED**다.
+
+**검증 대기** Android 실기기·앱 자체 splash 및 launcher·서명 배포 빌드, iOS 시뮬레이터와 실기기, VoiceOver/TalkBack, 격리 BE의 실제 API·세션·파일 계약. P0-S1·P0-S2의 실제 격리 BE 검증도 대기 상태다.
+
+**재개 지점** P2-B는 별도 착수 승인을 받은 뒤 [B-01](02-INTEGRATION.md#b-01-모바일-인증-계약)과 [로드맵](05-ROADMAP.md)에 따라 시작할 수 있다. P2-A에서는 `ApiSessionAdapter`를 연결하고 이전 세대 캐시를 정리한다. EAS와 환경별 origin 및 정식 앱 ID·서명은 사용자 결정 후 적용한다. 로컬 Development Build의 원인 확인과 iOS 실행 환경 확보는 출시 검증에서 추적한다.
+
+### P1 Git 확인
+
+시작과 종료 Git HEAD를 비교했다. Linub-FE와 Linub-BE 작업 트리는 모두 깨끗하다. Linub-App의 변경은 아래 범위다. Git index와 원격 브랜치에 작업을 반영하지 않았다.
+
+| 프로젝트 | HEAD | 변경 수 |
+| --- | --- | ---: |
+| Linub-App | `b9ccabe9a29c95ff1e514485adf6c5c1e2d598ae` | 98 |
+| Linub-FE | `fec93cd507b3d6aeca358503ee7e09effb4246c8` | 0 |
+| Linub-BE | `dea5dda14c1c8cc7f67c64dba1739c4df906303f` | 0 |
+
+### P1 변경 파일 98개
+
+`M` 수정 14개, `D` 예제 삭제 19개, `??` 신규 65개.
+
+```text
+ M .gitignore
+ M README.md
+ M app.json
+ M docs/02-INTEGRATION.md
+ M docs/03-ARCHITECTURE.md
+ M docs/04-DESIGN.md
+ M docs/05-ROADMAP.md
+ M docs/CHECKPOINT.md
+ M package-lock.json
+ M package.json
+ D scripts/reset-project.js
+ M src/app/_layout.tsx
+ D src/app/explore.tsx
+ D src/app/index.tsx
+ D src/components/animated-icon.module.css
+ D src/components/animated-icon.tsx
+ D src/components/animated-icon.web.tsx
+ D src/components/app-tabs.tsx
+ D src/components/app-tabs.web.tsx
+ D src/components/external-link.tsx
+ D src/components/hint-row.tsx
+ D src/components/themed-text.tsx
+ D src/components/themed-view.tsx
+ D src/components/ui/collapsible.tsx
+ D src/components/web-badge.tsx
+ D src/constants/theme.ts
+ D src/global.css
+ D src/hooks/use-color-scheme.ts
+ D src/hooks/use-color-scheme.web.ts
+ D src/hooks/use-theme.ts
+ M src/spikes/SpikeHome.tsx
+ M src/spikes/fileTransfer/policy.ts
+ M tsconfig.json
+?? .env.example
+?? assets/brand/adaptive-icon.png
+?? assets/brand/app-icon.png
+?? assets/brand/logo.svg
+?? assets/brand/splash-mark.png
+?? assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf
+?? assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf
+?? assets/fonts/licenses.json
+?? assets/fonts/pretendard/Pretendard-Bold.ttf
+?? assets/fonts/pretendard/Pretendard-Regular.ttf
+?? assets/fonts/pretendard/Pretendard-SemiBold.ttf
+?? docs/screenshots/p1-about.png
+?? docs/screenshots/p1-home.png
+?? docs/screenshots/p1-narrow-dark.png
+?? docs/screenshots/p1-showcase-dialog.png
+?? docs/screenshots/p1-showcase-input.png
+?? docs/screenshots/p1-showcase-tokens.png
+?? scripts/p1.test.mjs
+?? src/api/client.ts
+?? src/api/errors.ts
+?? src/api/page.ts
+?? src/api/runtimeClient.ts
+?? src/api/serialization.ts
+?? src/app/(tabs)/_layout.tsx
+?? src/app/(tabs)/account.tsx
+?? src/app/(tabs)/community.tsx
+?? src/app/(tabs)/dictionary.tsx
+?? src/app/(tabs)/exam.tsx
+?? src/app/(tabs)/index.tsx
+?? src/app/+not-found.tsx
+?? src/app/about.tsx
+?? src/components/feedback/ConfirmDialog.tsx
+?? src/components/feedback/States.tsx
+?? src/components/feedback/Toast.tsx
+?? src/components/layout/AppHeader.tsx
+?? src/components/layout/Screen.tsx
+?? src/components/layout/TabLanding.tsx
+?? src/components/ui/Button.tsx
+?? src/components/ui/Icon.tsx
+?? src/components/ui/Input.tsx
+?? src/components/ui/Selection.tsx
+?? src/components/ui/Surface.tsx
+?? src/components/ui/Text.tsx
+?? src/config/environment.ts
+?? src/config/navigation.ts
+?? src/config/runtime.ts
+?? src/dev/ControlShowcase.tsx
+?? src/dev/DevTools.tsx
+?? src/dev/FeedbackShowcase.tsx
+?? src/dev/Showcase.tsx
+?? src/features/account/AboutScreen.tsx
+?? src/features/account/AccountScreen.tsx
+?? src/features/account/aboutReturnPath.ts
+?? src/features/community/CommunityScreen.tsx
+?? src/features/dictionary/DictionaryScreen.tsx
+?? src/features/exam/ExamScreen.tsx
+?? src/features/home/HomeScreen.tsx
+?? src/hooks/useReducedMotion.ts
+?? src/providers/AppProviders.tsx
+?? src/query/client.ts
+?? src/query/connectivity.ts
+?? src/theme/tokens.ts
+?? src/theme/typography.ts
+?? src/utils/files.ts
+?? src/utils/format.ts
+```

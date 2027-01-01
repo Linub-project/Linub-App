@@ -2,6 +2,33 @@
 
 기준 커밋은 [CHECKPOINT](CHECKPOINT.md)를 참조한다. Spring Boot 4.1.1, Java 21, Gradle, Spring Security/JPA, MySQL, 메일, Redis 통합, Docker/WebSocket, OpenPDF 의존성은 `Linub-BE/build.gradle` 기준이다. HTTP 진입점에서 Controller → Flow 또는 Service → Repository/도메인으로 이어진다. 다음 표와 본문의 BE 경로는 `Linub-BE/src/main/java/com/linub/`, FE 경로는 `Linub-FE/src/` 기준이다. 배포 설정값과 실제 세션은 정적 소스에서 확정할 수 없다.
 
+## P1 환경과 HTTP Client
+
+`.env.example`을 참고해 `EXPO_PUBLIC_APP_ENV`에 `local`, `staging` 또는 `production`을 설정한다. `EXPO_PUBLIC_API_BASE_URL`은 자격증명·경로·쿼리·fragment가 없는 HTTP(S) origin이다. BE `application.properties`의 포트는 8082이고, Android Emulator에서 호스트 서버에는 `http://10.0.2.2:8082`로 접근한다. Local HTTP는 개발 모드의 루프백 주소로 제한한다. Staging과 Production은 HTTPS를 사용한다. 설정 오류는 첫 요청 전에 `ApiError('configuration')`으로 전달하며 화면 탐색은 설정 없이 시작할 수 있다. `EXPO_PUBLIC_*`는 번들에 포함되는 공개 값이다. [Expo 환경 변수](https://docs.expo.dev/guides/environment-variables/)
+
+일반 API는 `api/runtimeClient.ts`의 `apiClient.request`를 사용한다. Spring Pageable의 `page`는 0 기반이고 `sort`와 배열 값은 반복 키로 직렬화한다. 쿼리의 `null`·`undefined`를 생략한다. 성공 본문은 API별 DTO·목록·Spring Page·스칼라다. `204`와 빈 본문은 `undefined`, 명시적인 평문은 `response: 'text'`로 읽는다. 도메인 decoder를 사용해 필요한 형식으로 검증한다.
+
+```ts
+const page = await apiClient.request('/api/v1/dictionaries', {
+  query: { page: 0, size: 20, sort: 'createdAt,desc' },
+  signal,
+  decode: value => readSpringPage(value, decodeDictionaryListItem),
+});
+```
+
+`method`로 POST·PUT·PATCH·DELETE를 지정하고 `body`에 JSON 객체 또는 스칼라를 전달한다. Java Long의 안전 범위를 넘어가는 JSON 숫자는 저장하거나 전송하기 전에 거부한다. 서버의 문자열 계약을 사용하는 ID는 경로·쿼리에서 자릿수를 유지한다.
+
+| 결과 | `ApiError.kind` |
+| --- | --- |
+| HTTP 400/422, 401, 403, 404 | `input`, `authentication`, `forbidden`, `not-found` |
+| HTTP 409, 429, 5xx 및 기타 | `conflict`, `rate-limit`, `server`, `http` |
+| 전송 실패, 15초 기본 deadline, 요청 취소 | `network`, `timeout`, `cancelled` |
+| 잘못된 JSON·HTML 성공 응답·decoder 실패, 잘못된 설정 | `format`, `configuration` |
+
+기본 오류 메시지는 클라이언트 안내 문구다. 구조화된 BE 오류의 `status`, `serverCode`, `serverMessage`는 기능이 필요한 경우 선택해 사용한다. `runtimeClient.ts`는 전역 설정과 무관하게 `expo/fetch`를 사용해 `credentials: 'omit'`과 `redirect: 'error'`를 적용한다. Authorization은 검증한 origin의 보호 요청에만 작성한다. 재시도는 요청의 의미를 아는 Query 호출부에서 관리한다. [Expo SDK 58 fetch](https://docs.expo.dev/versions/v58.0.0/sdk/expo/#expofetch-api)
+
+P2는 `createRuntimeApiClient(session)`에 `ApiSessionAdapter`를 주입한다. `getSession`은 현재 세대와 메모리 Access Token을 반환한다. `auth: 'required'`에서 자격증명이 없으면 인증 오류를 반환한다. 보호 요청의 실제 401을 `onUnauthorized`가 받고, 동일 세대의 명시적 `replay: 'safe-read'` GET에서만 갱신된 자격증명으로 최대 한 번 재전송한다. 세대가 바뀐 뒤 도착한 결과는 취소 오류로 처리한다. Refresh 회전·복구·single-flight는 P2가 담당한다. 파일 전송은 [P0-T 파일 계약](#p0-t-파일-전송과-보호-이미지-계약-확인)을 따른다.
+
 ## 인증과 오류
 
 - **확인** `apis/instance.js`는 `VITE_BACKEND_URL`을 읽고 publicApi, Bearer API, withCredentials 인증 API를 나눈다. `utils/tokenStore.js`의 Access Token은 메모리 값이며 `contexts/authContext.jsx`는 시작 시 reissue → me를 호출한다. 일반 API의 401에서 공유 refreshPromise로 갱신한 뒤 요청당 한 번 재시도한다. authApi에 같은 재시도 루프는 없다. `apis/error.js`는 서버 message/code에서 읽고 기본 메시지로 폴백한다.

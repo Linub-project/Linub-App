@@ -156,6 +156,21 @@ src/app/
 
 **라이트 모드** 구현 시 Expo config의 `userInterfaceStyle: light`, CNG에 대응하는 Android 설정, Router/React Navigation light 토큰과 시스템 상태바 아이콘 색, Android navigation bar 및 iOS modal·splash의 밝은 배경을 함께 맞춘다. 기존 `automatic` 예제와 플랫폼 색상 자동 선택 UI를 정리하는 작업은 승인 후 수행한다. 기기가 다크 모드일 때 앱 헤더·키보드와 safe area를 확인하고, 외부 시스템 picker/공유 시트의 OS 제어 영역은 기기 표준 접근성 동작을 따른다. [Expo App Config SDK 58](https://docs.expo.dev/versions/v58.0.0/config/app/)
 
+### P1 공통 UI 사용 규칙
+
+- `theme/tokens.ts`의 브랜드색은 FE의 `#0F766E`와 `#0284C7`을 유지한다. 본문은 `#283044`, 보조 읽기 문구는 `#565E74`를 사용한다. 밝은 파랑 면 위의 보조 버튼·정보 글자는 `#004B73`을 적용한다. 개념·명령어·파일 표시는 FE의 파랑·청록·금색 의미를 따른다. 버튼·필드 6dp, 카드 10dp, 확인 대화창 12dp, 터치 목표 최소 48dp, 화면 패딩 16dp와 600dp 이상 24dp다. 일반 텍스트와 주요 상태 조합은 4.5:1 이상의 명암 대비를 단위 시험한다.
+- `Text`의 Display/Heading/Title/Body/Label/Caption/Code는 각각 36/28/21/16/14/12/14sp로 시작한다. Pretendard 1.3.9 TTF Regular/SemiBold/Bold와 JetBrains Mono 2.304 TTF Regular/Bold를 두 플랫폼에서 동일한 로컬 별칭으로 읽는다. 앱 시작 시 폰트 준비를 기다리고 로딩 오류에서는 시스템 폰트로 시작한다. 배포 고지 원문은 번들에 들어가는 `assets/fonts/licenses.json`에 담고, 앱 정보에서 읽을 수 있게 연결했다. [Pretendard 1.3.9](https://github.com/orioncactus/pretendard/releases/tag/v1.3.9), [JetBrains Mono 2.304](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304)
+- `assets/brand/logo.svg`는 기존 FE 로고와 동일한 원본이다. 앱 아이콘·Android adaptive foreground·splash에는 그 SVG의 PNG 렌더를 사용한다. 공통 동작·탭 아이콘은 Expo Symbols의 Android Material Symbols와 iOS SF Symbols 대응 한 세트를 사용한다. Android에서 시스템 글자를 확대하면 고정 영역 안의 glyph가 잘리지 않도록 Expo Symbols가 만든 고정 dp 이미지를 재사용한다. 탭 선택은 글자 굵기와 아이콘 배경으로도 표시한다. 탭 라벨의 확대 한도는 사용 가능한 폭과 가장 긴 탭명을 기준으로 계산하며 최대 1.6배다. 나머지 텍스트는 시스템 확대를 따른다. [Expo Symbols SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/symbols/)
+- 기본 구성은 `Text`, `Button`, `IconButton`, `Input`, `TextArea`, `Checkbox`, `Radio`, `Switch`, `Badge`, `Chip`, `Card`, `Divider`, `SectionHeader`, `ListItem`, `Avatar`다. 버튼의 `loading`은 추가 동작을 받지 않는다. 입력의 label·오류·도움말은 필드와 연결되며 `leading`, `trailing`, ref를 조합할 수 있다.
+- `LoadingIndicator`, `Skeleton`, `EmptyState`, `ErrorState`, `OfflineState`, `ToastProvider` 및 `ConfirmDialog`를 사용한다. Toast는 상단 안전 영역 안에서 닫거나 자동으로 사라진다. 오류는 서버 원문 대신 화면에서 선택한 안내를 사용한다. Skeleton과 Dialog는 시스템 모션 감소를 따른다.
+- `Screen`은 일반 및 가상화 목록 화면에, `ScrollScreen`은 폼·도움말 같은 스크롤 콘텐츠에 사용한다. `AppHeader`는 SafeArea 안의 공통 헤더와 선택적인 동작 슬롯을 제공한다. 탭이 없는 화면만 `bottomInset`을 추가한다. 키보드 대응은 iOS의 선택적 `keyboardAware`와 Android의 resize를 사용한다.
+
+`<Button label="저장" variant="primary" loading={saving} onPress={save} />`와 같이 실제 처리 상태를 넘긴다. `<Input label="검색어" value={query} onChangeText={setQuery} error={error} />`에 필요한 보조 UI를 슬롯으로 추가한다. 개발용 Showcase에서는 폰트·팔레트·입력·피드백의 상태 변화를 확인할 수 있다.
+
+### P1에서 연결한 경로
+
+루트 Stack 안에 홈 `/`, 사전 `/dictionary`, 시험 `/exam`, 커뮤니티 `/community`, 내 정보 `/account`의 JS Tabs를 순서대로 배치했다. 앱 정보 `/about`은 버전과 앱 안내를 표시하는 최소 Stack 화면이다. `from`의 허용 값은 복귀 기본값에만 사용하며 임의 내부·외부 경로를 받아들이지 않는다. `+not-found`는 홈과 가능한 경우 이전 화면을 안내한다. SDK 58의 생성 타입이 그룹 홈을 `/index`로 표기해 `config/navigation.ts`에서 실제 딥링크와 일치하는 `/`를 한곳에 정의했다. Android에서 잘못된 딥링크의 홈 복귀를 검증했다. 검색과 알림 슬롯은 해당 기능이 제공되는 시점에 연결한다.
+
 **폰트** 공식 배포본의 Pretendard와 JetBrains Mono는 SIL Open Font License 1.1을 확인했다. 앱 번들에서는 배포본별 고지 및 라이선스 텍스트를 보존하고 재배포 파일명/변형 조건을 확인한다. 저장소의 BE PDF용 TTF나 웹 WOFF2는 배포 출처 및 버전이 동일하다고 가정하지 않는다. `expo-font`에 Android/iOS 패밀리·weight 매핑을 적용하는 개발 빌드에서 한글, 코드 혼용, 최소/최대 글자 확대와 초기 폴백을 검증한다. [Pretendard 라이선스](https://github.com/orioncactus/pretendard/blob/main/LICENSE), [JetBrains Mono 라이선스](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt), [Expo Font SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/font/)
 
 | 흐름 | 화면 및 사용자 인터랙션 | 이탈 및 예외 |
