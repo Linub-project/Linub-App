@@ -5,7 +5,12 @@ import { buildApiUrl, readJson, writeJson, type JsonValue, type Query } from './
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type ResponseFormat = 'json' | 'text' | 'void';
-type RequiredSession = { generation: number; accessToken: string | null; accessVersion?: number };
+type RequiredSession = {
+  generation: number;
+  accessToken: string | null;
+  accessVersion?: number;
+  generationSignal?: AbortSignal;
+};
 
 export type ApiSessionAdapter = {
   getSession: () => RequiredSession | null;
@@ -85,6 +90,8 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
       const authenticated = options.auth === 'required';
       const initialSession = authenticated ? session?.getSession() : undefined;
       if (authenticated && !initialSession?.accessToken) throw new ApiError('authentication');
+      const cancellationSources = [options.signal, initialSession?.generationSignal];
+      if (cancellationSources.some(source => source?.aborted)) throw new ApiError('cancelled');
 
       const controller = new AbortController();
       const signal = controller.signal;
@@ -100,7 +107,7 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
 
       const cancel = () => stop('cancelled');
       const timer = setTimeout(() => stop('timeout'), timeoutMs);
-      options.signal?.addEventListener('abort', cancel);
+      for (const source of cancellationSources) source?.addEventListener('abort', cancel);
 
       function ensureActive() {
         if (stopped) throw stopped;
@@ -190,7 +197,7 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
         return await Promise.race([perform(), stopPromise]);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener('abort', cancel);
+        for (const source of cancellationSources) source?.removeEventListener('abort', cancel);
       }
     },
   };

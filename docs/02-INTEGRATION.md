@@ -746,6 +746,23 @@ type MeResponse = {
 
 `onDispatch`는 P1 transport를 실제로 호출하기 직전에 표시한다. 확인된 미전송은 pending을 되돌릴 수 있다. 전송 후 timeout·network·취소·유실·형식 오류·5xx·빈 401은 처리 여부가 불확실하므로 기존 refresh를 자동 재전송하지 않는다. `401 MOBILE_AUTH_002`는 확정 거절이다. 격리 BE 회귀와 앱 loopback fixture는 별개로 실행했다. [증적](CHECKPOINT.md#p2-a-i-인증-기반과-세션-엔진)
 
+#### P2-A-II 앱 인증 전송
+
+`runtimeClient.ts`의 기본 `apiClient.request()`는 한 앱 런타임의 `client`를 사용한다. 공개 호출은 기존 전송 정책을 유지한다. `auth: 'required'`는 현재 사용자를 확인한 세션의 Bearer만 사용한다. 환경 누락·오류는 전송 전에 configuration으로 반환하고 공개 화면의 진입은 유지한다. 로그인·가입·메일·갱신·폐기 POST는 전용 공개 전송을 이용한다. 준비 자격을 읽는 별도 어댑터는 `/me`에만 연결하고 이 어댑터에 자동 401 처리기를 주입하지 않는다.
+
+발송 당시의 generation·Access version을 401 처리에 사용한다. 현재 Access의 401이면 같은 세대의 안전 GET이 한 번의 갱신을 공유한다. 늦은 이전 Access의 401에는 유효한 최신 Access를 사용한다. `replay: 'safe-read'`를 붙인 GET만 최대 한 번 재전송한다. Query 자동 재시도의 기본값은 비활성이다. 일반 보호 조회 403과 503은 회전이나 로컬 제거를 유발하지 않는다. caller signal과 세대 signal 모두 전송 취소에 연결한다. 늦은 응답은 세대가 바뀌면 거부된다.
+
+Android의 SDK 58 `expo/fetch`는 OkHttp를 사용한다. 보호 조회가 일으킨 한 번의 Refresh를 서버가 소비한 뒤 응답 전에 연결을 끊자, 기존 APK에서 서버가 동일 POST를 두 번 받았다. CNG 플러그인 `plugins/withAndroidSingleUseRequestBodies.js`는 `/api/v1/`의 본문을 OkHttp `isOneShot()`으로 감싸 네이티브 본문 재전송을 막는다. 고정된 네이티브 런타임을 쓰는 Android Expo Go에서는 명시적으로 활성화한 로컬 fixture의 인증만 허용한다. 공개 요청은 기존 Client를 계속 사용한다. Android service 인증은 플러그인이 포함된 새 바이너리가 필요하다. iOS의 서버 처리 후 응답 절단 테스트는 별도 출시 조건이다. [Expo 개발 빌드](https://docs.expo.dev/develop/development-builds/introduction/) [OkHttp RequestBody.isOneShot](https://square.github.io/okhttp/5.x/okhttp/okhttp3/-request-body/is-one-shot.html)
+
+| 인증 작업 결과 | 앱 처리 |
+| --- | --- |
+| 로그인 입력·잘못된 자격·서버·연결·성공 본문 오류 | `LoginResult`의 `input`, HTTP 오류 `kind/status/serverCode`, `network/timeout/format`으로 분기한다. 자동 제출은 없다. |
+| 준비 자격의 `/me` 5xx·연결·본문 오류 | 준비 Access가 유효하면 같은 자격으로 `/me` 재조회. 만료 후에는 회전과 사용자 확인 순서로 진행한다. 현 실행에서 이미 확인된 회원은 일시 장애 동안 기존 사용자 범위를 유지할 수 있다. |
+| 준비 자격의 `/me` 401·403 및 불일치 | 로그인 뒤 최초 401에는 명시적으로 회전을 최대 한 번 시도한다. 직전에 회전한 Access의 401과 `/me` 403, 사용자 ID·역할 불일치는 재인증으로 전환한다. 일반 서비스 403은 권한 오류로 처리한다. |
+| 로그아웃 | `local: cleared/blocked/unconfirmed`와 `remote: confirmed/unconfirmed/skipped`를 별도로 반환한다. 네트워크 장애 후 서버 폐기를 다시 요청하기 위한 자격 보관은 없다. |
+
+기존 B-01 API 요청·응답 계약을 사용한다. 검증 서버와 환경의 범위는 [실행 증적](CHECKPOINT.md#p2-a-ii-애플리케이션-인증-통합)에서 확인한다.
+
 #### 인증 응답과 오류 판정
 
 | HTTP/코드 | 실제 출처 | P2-A 처리 |

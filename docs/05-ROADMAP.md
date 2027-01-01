@@ -31,12 +31,13 @@ P0-L1·P0-T·P1의 독립 작업과 테스트용 기반은 착수 지시 후 진
 | 작업 | 상태 | 다음 검증 |
 | --- | --- | --- |
 | P2-A-I | 인증 API, SecureStore, 설치 표식, 순수 세션 엔진 구현. Expo Go 및 격리 독립 Android APK 실행 검증 | [실행 결과](CHECKPOINT.md#p2-a-i-인증-기반과-세션-엔진), 정식 앱 빌드 환경과 실기기·iOS 검증 |
-| P2-A-II | 별도 착수 승인 대기 | AuthProvider, HTTP Client 세션 어댑터, 세대별 Query 정리 및 AppState·me 복구 |
-| P2-A-III | 별도 착수 승인 대기 | 로그인·가입·이메일 인증·보호 경로·내 정보·로그아웃 UX |
+| P2-A-II | 앱 인증 통합 및 Android fixture 검증 완료 | Android 서비스 인증은 새 CNG 플러그인을 포함한 바이너리에서 사용. 실행 환경과 결과는 [증적](CHECKPOINT.md#p2-a-ii-애플리케이션-인증-통합) 참조 |
+| P2-A-III | 별도 착수 승인 대기 | [공통 인증 경계](03-ARCHITECTURE.md#p2-a-ii-appproviders와-인증-경계)로 로그인·가입·이메일 인증·보호 경로·내 정보·로그아웃 UX 연결. 내부 경로 복귀와 Android Back에서 이전 보호 경로 제거 검증 |
 | P2-A-IV | 대기 | 실제 격리 HTTPS, 데이터 일치, Android 독립 앱·실기기, iOS 기기/Keychain·백업 및 배포 검증 |
 
 - Windows 독립 Android 빌드는 Gradle `-Pandroid.builder.sdkDownload=false`를 PowerShell에서 인용해 이전 `libraryVariants` 평가 오류를 넘겼다. 격리 x86_64 `assembleDebug`는 짧은 경로와 CMake `CMAKE_OBJECT_PATH_MAX=245`를 적용한 테스트 사본에서 성공했다. 원본 CNG 빌드의 영구 조정 여부와 모든 ABI·배포 검증은 후속 항목이다.
 - 사용자 보류는 계정 변경 이벤트의 전체 모바일 세션 폐기 연결(P2-B.11.3), 인증 rate limiting(P2-B.11.4), 기존 관리자 임시 토큰, 웹 토큰 용도·폐기, 사전 메모 matcher와 웹 가입의 이메일 소유 증명이다. 공용 운영 전 권한·인증 위험을 승인된 정책으로 해결하고 P0-S1·P0-S2 실제 격리 검증을 별도로 닫는다.
+- 출시 준비에는 운영 DB 이메일 UNIQUE 적용 확인, Android 실기기 및 정식 앱 ID·전체 ABI, iOS 실기기·Keychain, 재설치와 백업 복구, 서명된 Preview/Release 검증이 남아 있다.
 
 ## P1 재현 절차
 

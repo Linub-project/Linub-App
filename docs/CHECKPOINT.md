@@ -20,7 +20,7 @@ Linub의 웹 사용자 기능과 서버 계약을 정적 소스에서 대조하�
 | 단계 | 상태 | 산출물 및 확인 |
 | --- | --- | --- |
 | 1 접근·상태 | COMPLETED | 실제 경로 및 Git 확인 |
-| 2 초기 앱 환경 | COMPLETED | `package.json`, lock 및 설치본, `app.json`, `tsconfig.json`, Router 예제, AGENTS. [ARCHITECTURE](03-ARCHITECTURE.md#코드-기준점) |
+| 2 초기 앱 환경 | COMPLETED | `package.json`, lock 및 설치본, `app.json`, `tsconfig.json`, Router 예제, AGENTS. [ARCHITECTURE](03-ARCHITECTURE.md#초기-분석-기준점) |
 | 3 FE 라우팅과 사용자 기능 | COMPLETED | `RouterList.jsx`, `main.jsx`, layouts·pages·components·contexts·apis·constants·styles. 관리자/Lab은 분리 범위와 진입점 조사 완료 |
 | 4 BE 구성과 API | COMPLETED | `build.gradle`, `application.properties`, Controller의 소스 매핑, Flow·Service·DTO·Security·스케줄 및 이벤트 추적. REST 매핑 108개와 리소스/소켓 3개 |
 | 5–6 FE/BE 대조·범위 판정 | COMPLETED | [FEATURES](01-FEATURES.md), [INTEGRATION](02-INTEGRATION.md)의 함수/경로/권한 대조 |
@@ -426,3 +426,19 @@ CNG 재생성과 SecureStore 백업 제외 XML/Manifest 참조 확인을 완료�
 - P2-A-II는 별도 승인 후 `getRuntimeAuth().session`·`api.me`·`sessionAdapter`를 AuthProvider와 보호 HTTP Client에 조립하고, 세대 변경 시 Query 및 화면·앱 생명주기를 연결한다. [코드와 연결 계약](03-ARCHITECTURE.md#p2-a-i-구현과-p2-a-ii-연결점)
 - P2-A-III의 화면, P2-A-IV의 실제 HTTPS 연동, Android 실기기·iOS·출시, iOS Keychain 재설치와 백업 복구, P0-S1·P0-S2 전체 실제 통합 및 사용자 승인 보류 항목을 분리한다. [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)
 - App 기준 `676c8bff07c6529b21734894f77f055110fea1df`, FE `fec93cd507b3d6aeca358503ee7e09effb4246c8`, BE `346a91802bcd08bf34479efcc9c77bd9f13a0742`. FE는 깨끗하고 BE 시작 시점 Java 4개 diff와 현재가 일치한다. App 변경은 24개다. 기존 설계 문서 6개, `package.json` 테스트 등록, P1 API 2개와 `DevTools.tsx`, 신규 스크립트 2개와 `AuthStorageProbe.tsx`, `src/features/auth` 11개를 포함한다. 기존 P2-B 문서의 내용을 유지하고 변경 문서 링크 19개를 확인했다. 추가 의존성이나 lock 변경은 없다.
+
+## P2-A-II 애플리케이션 인증 통합
+
+COMPLETED · 2027-01-01 KST. 앱 인증 구현, 로컬 fixture 연동 및 Android 에뮬레이터 검증을 완료했다. App HEAD `8ad16d7670047a2d026a0d8821767f7ed30c656c`는 깨끗하게 시작했다. BE `346a91802bcd08bf34479efcc9c77bd9f13a0742`의 기존 Java 수정 4개는 시작·종료 diff 해시 `3230df61ce47404f175423a583c978bd004112bf`로 일치한다. FE `fec93cd507b3d6aeca358503ee7e09effb4246c8`는 시작·종료 모두 깨끗하다. App에는 이 단계의 27개 변경 파일이 있다. 커밋과 푸시는 수행하지 않았다.
+
+- P2-A.6.0–.9의 구현을 루트에 연결했다. P2-A-II.10의 루프백 서버·개발 모달을 연결했다. [앱 조립 및 후속 공개 인터페이스](03-ARCHITECTURE.md#p2-a-ii-appproviders와-인증-경계)
+- Expo Go에서 Fast Refresh 후 화면이 기존 Runtime을 구독하고 HTTP Client가 새 Runtime을 읽는 결함을 재현했다. `runtimeState.ts`에 공용 인스턴스와 연결 준비 상태를 보관하고 양쪽 조립 경로를 통일했다.
+- P2-A-II.11에서 Node 26.13.0 `npm.cmd test` 73/73을 확인했다. P0-T·P1·P2-A-I 회귀 51개와 신규 22개다. 실제 React 테스트에서 StrictMode 효과 재실행·구독 해제·재마운트·Runtime 교체·세대별 보호 콘텐츠를 확인했다. 신규 의존성은 React와 동일한 버전으로 고정한 개발 전용 `react-test-renderer@19.3.0` 한 개다. 패키지의 deprecation 안내를 확인했고, 실제 Android 렌더링은 에뮬레이터에서 별도로 검증했다.
+- Expo SDK 58.1.5, RN 0.88.2에서 Agent CLI typecheck·lint·`install --check`를 통과했다. 세 개발 opt-in을 켠 Android release JS·source map에서 개발 모듈과 fixture origin·표식을 검사했다. P2-A-II.12에서 TS 모듈 79개의 실행 시점 의존성과 기존 앱 라우트, 문서의 상대 링크 및 `git diff --check`를 점검했다. 바인딩 경합은 실행 중인 API 37 `emulator-5554`를 명시해 해결했다.
+- Expo Go에서 다섯 탭·로그인·보호 조회, `/me` 503 뒤 같은 Access 재조회, 일반 503 뒤 회원 유지, 401 세 건과 지연 401에서 각각 회전 1회, 짧은 Access의 포그라운드 회전 1회, 실제 Wi-Fi/모바일 네트워크 단절·복구에서 `/me` 1회와 회전 0회를 확인했다. A→B 전환에서 늦은 개인 조회·쓰기 결과를 버렸고 공개 캐시 1건이 유지됐다. Fast Refresh 재현 후 같은 generation·Access version으로 공통 HTTP 보호 조회가 성공했고 추가 회전은 없었다. 온라인 로그아웃은 `cleared/confirmed`였다.
+- 독립 APK의 첫 실행에서 테스트 A를 저장하고 강제 종료 후 PID 변경과 회전 1회·`/me` 1회로 복구했다. 늦은 A 조회·쓰기와 B 전환도 확인했다. 기존 APK의 소켓 유실 시험에서는 동일 Refresh POST를 서버가 두 번 받았다. `app.json`에 본문 재전송을 막는 로컬 CNG 플러그인을 추가하고, 동일 SDK와 테스트 앱 ID `dev.linub.p1verification`로 CNG와 x86_64 `assembleDebug`를 다시 실행했다. 새 격리 APK는 `C:/junsu/l2-67b56/android/app/build/outputs/apk/debug/app-debug.apk`에 있다. 최신 Metro JS를 연결한 새 APK에서 Agent CLI smoke의 bundle·reload·runtime·오류 감시 5초를 통과했다. Expo Go의 CLI smoke는 프로젝트에 네이티브 플러그인이 있어 app 항목이 inconclusive였다. Expo Go의 직접 fixture 시나리오는 해당 런타임에서 실행해 확인했다. [전송 계층 제약](02-INTEGRATION.md#p2-a-ii-앱-인증-전송)
+- 새 x86_64 APK에서 소비 이후 실제 소켓 절단을 다시 시험했다. 보호 GET 세 건에서 서버가 받은 Refresh POST는 1건이었다. `refresh-uncertain`으로 보호 콘텐츠를 닫았고 강제 종료 후 재실행과 수동 복구에서 추가 호출은 없었다. 같은 SDK/API 37의 독립 APK에서 오프라인 콜드 스타트는 보호 차단과 회전 0회를 확인했다. 오프라인 로그아웃은 `cleared/unconfirmed`였고 서버 폐기 호출은 0회였다. 네트워크 설정 복원 후 프로세스를 다시 시작해도 익명 상태와 회전 0회를 확인했다. `/about` 진입과 Android 시스템 Back으로 홈 복귀를 확인했다.
+
+fixture 재현은 `node scripts/p2aii-fixture.mjs`로 시작한다. ADB에서 `tcp:8871`을 reverse하고 `EXPO_PUBLIC_APP_ENV=local`과 `EXPO_PUBLIC_LINUB_AUTH_FIXTURE=1`을 설정한 Metro를 로드한다. Home의 Auth Integration 모달에서 서버 통계를 확인할 수 있다. 네이티브 모드 변경은 격리 APK에 재빌드해 적용한다.
+
+P2-A-III는 별도 승인 후 `context/AuthProvider.ts`의 `useAuth`·`ProtectedContent`, `application.ts`의 작업 결과 타입과 `PrivateQueryScope`로 시작한다. 실제 격리 HTTPS, Android 실기기, iOS·Keychain 및 네이티브 전송, 재설치·백업, 운영 DB, 서명 빌드 및 기존 보안 보류 항목은 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)에서 관리한다.

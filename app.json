@@ -32,7 +32,8 @@
       ],
       "expo-secure-store",
       "expo-sharing",
-      ["expo-navigation-bar", { "style": "light", "enforceContrast": false }]
+      ["expo-navigation-bar", { "style": "light", "enforceContrast": false }],
+      "./plugins/withAndroidSingleUseRequestBodies"
     ],
     "experiments": {
       "typedRoutes": true,

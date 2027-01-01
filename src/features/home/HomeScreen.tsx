@@ -11,7 +11,8 @@ import { colors, spacing } from '@/theme/tokens';
 function DevelopmentTools() {
   if (__DEV__ && Platform.OS !== 'web' &&
     (!process.env.EXPO_PUBLIC_APP_ENV || process.env.EXPO_PUBLIC_APP_ENV === 'local') &&
-    (process.env.EXPO_PUBLIC_LINUB_SHOWCASE === '1' || process.env.EXPO_PUBLIC_LINUB_SPIKES === '1')) {
+    (process.env.EXPO_PUBLIC_LINUB_SHOWCASE === '1' || process.env.EXPO_PUBLIC_LINUB_SPIKES === '1' ||
+      (process.env.EXPO_PUBLIC_APP_ENV === 'local' && process.env.EXPO_PUBLIC_LINUB_AUTH_FIXTURE === '1'))) {
     // Metro eliminates the guarded development module from release bundles.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { DevTools } = require('../../dev/DevTools') as typeof import('../../dev/DevTools');

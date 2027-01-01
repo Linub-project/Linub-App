@@ -2,6 +2,7 @@ import { QueryClient, type QueryKey } from '@tanstack/react-query';
 
 import type { Environment } from '../config/environment.ts';
 import { ApiError } from '../api/errors.ts';
+import { runtimeState } from '../runtimeState.ts';
 
 export function createQueryClient() {
   return new QueryClient({
@@ -12,13 +13,15 @@ export function createQueryClient() {
   });
 }
 
+export const appQueryClient = runtimeState.queryClient ??= createQueryClient();
+
 export function safeReadRetry(failureCount: number, error: unknown) {
   if (failureCount >= 1 || !(error instanceof ApiError)) return false;
   return error.kind === 'network' || error.kind === 'timeout' ||
     (error.kind === 'server' && (error.status === 502 || error.status === 503 || error.status === 504));
 }
 
-export type PrivateQueryScope = { userId: string; generation: number };
+export type PrivateQueryScope = Readonly<{ userId: string; generation: number }>;
 
 function privatePrefix(environment: Environment, scope: PrivateQueryScope) {
   return [environment.name, environment.apiOrigin, 'private', scope.userId, scope.generation] as const;

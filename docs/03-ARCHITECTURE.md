@@ -37,7 +37,7 @@
 | `src/config`, `src/api`, `src/utils` | 공개 환경 검사, fetch·공통 오류·Spring Page, 서울 시간 표시 및 파일 정책. 이전 P0-T 파일 정책의 소비자도 `utils/files.ts`를 사용한다. |
 | `src/dev`, `src/spikes` | 네이티브 개발 모드의 명시적 opt-in 도구와 기존 P0-T 구현. Home에서 별도의 전체 화면 도구를 열며 하단 탭과 라우트 트리에는 도구 항목을 추가하지 않는다. |
 
-`AppProviders`는 앱당 한 QueryClient를 만든다. Toast는 React Context와 reducer의 짧은 대기열에 보관한다. 새 기능에서는 필요한 화면에서 인라인 상태와 Toast를 선택한다. 갱신 중인 화면은 기존 데이터를 보존하는 방향으로 구현한다. 화면 전환, 입력과 로딩 표시의 스타일은 [DESIGN](04-DESIGN.md#p1-공통-ui-사용-규칙)을 따른다.
+`AppProviders`와 인증 런타임은 같은 `appQueryClient`를 사용한다. Toast는 React Context와 reducer의 짧은 대기열에 보관한다. 새 기능에서는 필요한 화면에서 인라인 상태와 Toast를 선택한다. 갱신 중인 화면은 기존 데이터를 보존하는 방향으로 구현한다. 화면 전환, 입력과 로딩 표시의 스타일은 [DESIGN](04-DESIGN.md#p1-공통-ui-사용-규칙)을 따른다.
 
 `createQueryClient`는 기본 staleTime 60초로 시작하고 각 데이터의 갱신 주기를 화면에서 지정할 수 있다. Query와 Mutation의 재시도는 기본 비활성이다. 순수 조회에만 `safeReadRetry`를 넣어 네트워크·timeout·502/503/504에서 최대 한 번 다시 시도한다. 조회처럼 보이는 상태 변경 GET도 기본값을 유지한다. 포그라운드·연결 복구에서는 활성 stale 데이터가 갱신될 수 있다. Expo Go의 loopback 조회 fixture와 온라인 상태는 개발 Showcase에서 확인할 수 있다. [TanStack Query React Native](https://tanstack.com/query/v5/docs/framework/react/react-native)
 
@@ -90,7 +90,7 @@ src/
 - **R-ARCH-03 (P1)** 미인가 링크 및 계정 데이터 섞임은 앱 라우트와 Query 캐시 경계에서 발생할 수 있다. 인증 복구 전 보호 경로 렌더를 기다리고, logout 시 scope를 폐기하며 앱 링크/취소/만료 테스트를 한다. 통신·자료 위험은 [INTEGRATION](02-INTEGRATION.md)을 기준으로 한다.
 ## 모바일 인증 상태와 HTTP Client
 
-`features/auth`가 세션 reducer, SecureStore 어댑터, 인증 API 호출과 single-flight를 소유한다. `api`는 전달과 오류 분류를 맡고 `AppProviders`에서 `createRuntimeApiClient(adapter)`를 조립한다. 서버 토큰·세션·오류 계약은 [B-01](02-INTEGRATION.md#b-01-모바일-인증-계약)을 따른다.
+`features/auth`가 세션 Coordinator, SecureStore 어댑터, 인증 API 호출과 single-flight를 소유한다. `AppProviders`는 `getRuntimeAuth()`와 공용 QueryClient를 루트에 연결한다. 서버 토큰·세션·전송·오류 계약은 [연동 문서](02-INTEGRATION.md#p2-a-ii-앱-인증-전송)를 따른다.
 
 | 상태 | 전환과 처리 |
 | --- | --- |
@@ -100,7 +100,7 @@ src/
 | `refreshing` | 세대별 하나의 Promise. 전송 전에 같은 보안 레코드에 pending을 저장한다. 성공 응답을 검증하고 새 refresh·만료 시각으로 단일 교체한 후 메모리 Access를 갱신한다. 동일 세대의 명시적 안전 GET만 한 번 재전송한다. 저장 실패·잘못된 성공 응답·요청 유실에서는 pending을 남기고 옛 자격을 재전송하지 않는다. |
 | `recoverable` | 네트워크 미연결, 저장소 일시 장애, me의 5xx·빈 503을 안내한다. me 재조회와 토큰 회전을 구분한다. 확실한 전송 전 실패는 원래 레코드의 pending을 되돌릴 수 있지만 fetch 인계 이후 타임아웃·취소·네트워크 오류는 전송 여부 미확인으로 본다. |
 | `reauthRequired` | `MOBILE_AUTH_002`, idle 만료, 해결되지 않은 pending 또는 교체 실패로 안전하게 자동 재개할 수 없는 상태. 모바일 refresh의 빈 401은 확정 폐기와 구분한다. 이 경우 이전 토큰을 재전송하지 않고 연결 오류/재로그인 동선을 제공한다. 사용자 재인증을 시작할 때 기존 레코드와 캐시를 안전하게 정리한다. |
-| `signingOut`·`switching` | 먼저 세대를 증가시키고 이전 요청·갱신·저장 결과를 차단한다. 보호 스택, Query 캐시와 개인 파일을 정리하고 SecureStore 삭제 결과를 확인한다. 읽어 둔 해당 세션의 refresh는 메모리에서만 제한된 시간 동안 원격 logout에 사용한다. 오프라인·타임아웃은 로컬 종료와 서버 폐기 미확인으로 나눈다. 새 계정은 이전 정리가 끝난 뒤 마운트한다. |
+| `signingOut`·`switching` | 먼저 세대를 증가시키고 이전 요청·갱신·저장 결과를 차단한다. 보호 콘텐츠와 개인 Query를 정리하고 SecureStore 삭제 결과를 확인한다. 읽어 둔 해당 세션의 refresh는 메모리에서만 제한된 시간 동안 원격 logout에 사용한다. 오프라인·타임아웃은 로컬 종료와 서버 폐기 미확인으로 나눈다. 새 계정은 이전 정리가 끝난 뒤 보호 범위를 연다. 보호 라우터와 기능별 개인 파일 정리는 해당 화면·기능 단계에 연결한다. |
 
 ### P1 인터페이스 적용
 
@@ -119,13 +119,21 @@ src/
 | `storage/installation.ts`, `sessionStorage.ts` | 비밀 없는 `{version,id,blocked}` 표식은 AsyncStorage. `service`와 `fixture` 키를 분리한다. 표식이 없으면 이전 SecureStore 삭제와 읽기 확인 후 설치 ID를 생성한다. 플랫폼 UUID는 기존 Expo `uuid.v4`를 이용한다. |
 | `storage/nativeSessionStorage.ts` | `WHEN_UNLOCKED_THIS_DEVICE_ONLY` SecureStore 어댑터. iOS Keychain과 Android Auto Backup의 실제 재설치 검증은 플랫폼 게이트다. |
 | `session/coordinator.ts` | React와 독립. `snapshot()`, `restore()`, `beginLogin()`·`rejectLogin()`·`acceptLogin()`, `profileAccess()`·`confirmUser()`·`profileUnavailable()`, `refresh()`·`signOut()`를 제공한다. |
-| `features/auth/runtime.ts` | `getRuntimeAuth()`가 검증 origin에 고정한 `{session,api,sessionAdapter}`를 반환한다. `api.me()`만 준비 자격을 사용하고 서비스용 `sessionAdapter`는 회원 확인 후 자격을 제공한다. |
+| `features/auth/runtime.ts` | 현재 `getRuntimeAuth()`는 `application.ts`의 단일 `AuthApplication`을 보관한다. 환경에 따라 초기화가 불가능하면 `null`을 반환한다. [현재 연결](#p2-a-ii-appproviders와-인증-경계) |
 
 한 저장소 인스턴스에서 쓰기·삭제를 FIFO로 수행하며 SecureStore와 표식의 쓰기·삭제는 다시 읽어 확인한다. 종료 시 세대를 먼저 바꾸고, 앞서 시작한 네이티브 쓰기 뒤에 차단 표식과 삭제가 이어진다. SecureStore 삭제가 실패해도 차단 표식이 남으면 재실행 시 해당 자격을 복구하지 않는다. 두 저장소가 동시에 실패해 지속 상태를 확인할 수 없으면 `unconfirmed`와 현재 프로세스 차단으로 표시한다. 저장소 간 원자적 커밋은 전제하지 않는다.
 
 정상 회전은 같은 세대에서 Access version만 증가시킨다. 동일 세대에서 공유 Promise 한 개를 사용하고, 각 호출의 취소는 공유 갱신과 분리한다. 회전 전 pending 기록, 회전 후 레코드 교체 확인 순으로 Access를 게시한다. 로그인·로그아웃·사용자 변경 이후의 늦은 결과는 세대 또는 Access 버전 비교에서 제외한다. 응답 유실에서 pending은 콜드 스타트 재전송을 막는다.
 
-P2-A-II는 `restore()`→필요한 `refresh()`→`api.me()`→그 요청을 보낸 `profileAccess()` 스탬프로 `confirmUser()`를 조립한다. 로그인은 `beginLogin()`이 돌려준 세대에서 API를 호출하고 `acceptLogin()` 또는 `rejectLogin()`으로 끝낸다. `sessionAdapter`와 `createRuntimeApiClient`를 연결하고, 세대 변경 시 `removePrivateQueries` 및 보호 스택·AppState를 연결한다. UI·Context·Router와 사용자 캐시 정리는 P2-A-II 이후다.
+### P2-A-II AppProviders와 인증 경계
+
+`runtime.ts`는 실행당 `AuthApplication` 한 개를 지연 생성한다. 해당 모듈은 SDK의 fetch·보안 저장소·환경·기존 Query 생명주기만 조립한다. 런타임과 QueryClient는 생성 모듈에 대한 실행 시점 의존성이 없는 `runtimeState.ts`에 보관한다. Fast Refresh 중 생성 모듈이 다시 평가돼도 Provider와 공통 Client는 같은 인스턴스를 읽는다. `application.ts`는 React에 의존하지 않으며 로그인·복구·종료와 Query 정리를 실행한다. `context/AuthProvider.ts`는 루트에 한 번 마운트하고 `useSyncExternalStore`로 Coordinator의 불변 스냅샷을 구독한다. Coordinator의 `snapshot()`은 상태가 같으면 같은 참조를 반환한다. 효과 재실행 후에도 동일 런타임은 부팅 작업을 공유하며 마지막 연결이 해제되면 생명주기 구독을 제거한다.
+
+- 콜드 스타트는 저장소 판정 뒤 필요한 회전과 `/me` 결과로 사용자를 확정한다. 유효한 준비 Access가 있으면 사용자 확인부터 재개한다. 로그인은 입력 확인 → `beginLogin` → 이전 캐시 정리 → 로그인 API → `acceptLogin` → 그 세대·Access version의 `/me` → `confirmUser` 순서다. 중복 제출은 `busy`로 반환한다. 글꼴·Splash 흐름과 공개 라우트는 독립적으로 시작한다.
+- `connectivity.ts`의 기존 AppState·NetInfo 이벤트가 Query의 focus/online을 갱신한다. 첫 유효한 NetInfo 판정, 활성 상태 및 온라인이 동시에 충족되는 전환에서 복구를 평가한다. 정상 사용자의 Access는 만료까지 30초 이내인 경우만 선제 회전 후보로 삼는다. 30초는 모바일 요청 지연을 고려한 여유이며 서버 만료 판정을 바꾸지 않는다. 이미 시작한 회전은 기존 pending 순서를 사용하고 백그라운드 주기 작업은 두지 않는다. 수동·네트워크·화면 복귀의 복구가 겹칠 때도 Coordinator가 실제 회전을 하나로 제한한다.
+- 세대가 바뀌면 Coordinator가 사용자를 지운 스냅샷을 게시하고 이전 AbortSignal을 종료한다. 동기 구독자는 이전 `PrivateQueryScope`의 Query 취소·제거를 시작한다. 새 로그인·복구는 정리가 끝난 뒤 보호 접근을 개방한다. Query 취소는 현재 인증 작업 완료에 의존하지 않는다. 공개 키는 그대로 유지한다. 이미 전달한 서버 변경의 성공 콜백·invalidate·Toast는 시작 시 캡처한 scope를 `canCommitProtected(scope)`로 확인하고 적용한다.
+
+다음 화면 단계의 연결은 `context/AuthProvider.ts`의 `useAuth(): AuthContextValue`와 `ProtectedContent`에서 시작한다. `status: AuthStatus`, `reason`, `user: AuthUser | null`, `generation`과 `accessVersion`을 구독한다. UI 판정은 `isAuthenticated`, `canAccessProtected`, `isBooting`, `needsLogin`, `needsReauthentication`, `canRetryRecovery`, `isCertified`를 사용한다. `isCertified`는 서버 확인 `role === 'USER'`과 `certificated === true`가 필요하다. `scope: PrivateQueryScope | null`로 보호 Query를 열고 `ProtectedContent`는 세대별로 보호 트리를 언마운트한다. `login(input: MobileLoginRequest): Promise<LoginResult>`, `logout(): Promise<LogoutResult>`, `retryRecovery(): Promise<RecoveryResult>`로 인증 작업을 호출한다. 결과 타입은 `application.ts`에 있다. [후속 Router UX](04-DESIGN.md#p2-a-인증-화면-흐름)
 
 ## 학습 진행 복구
 

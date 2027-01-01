@@ -23,19 +23,38 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
   let access: { token: string; expiresAt: number } | undefined;
   let record: StoredSessionRecord | undefined;
   let installationId: string | undefined;
-  let verifiedUser: string | null = null;
+  let verifiedUser: Readonly<MeResponse> | null = null;
   let loginAllowed = false;
   let restoring: Promise<SessionSnapshot> | undefined;
   let profileWrite: { generation: number; promise: Promise<boolean> } | undefined;
   let flight: { generation: number; promise: Promise<RefreshResult> } | undefined;
 
-  function snapshot(): SessionSnapshot {
-    return { phase, reason, generation, accessVersion, userId: verifiedUser, profilePending: !!access && verifiedUser === null };
+  const listeners = new Set<() => void>();
+  let published = makeSnapshot();
+
+  function makeSnapshot(): SessionSnapshot {
+    return Object.freeze({
+      phase, reason, generation, accessVersion, user: verifiedUser,
+      userId: verifiedUser ? String(verifiedUser.userId) : null, profilePending: !!access && verifiedUser === null,
+    });
   }
 
-  function transition(next: SessionPhase, why?: SessionReason) {
+  function snapshot() { return published; }
+
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+
+  function transition(next: SessionPhase, why?: SessionReason, beforeNotify?: () => void) {
     phase = next;
     reason = why;
+    const updated = makeSnapshot();
+    if (Object.keys(updated).every(key =>
+      updated[key as keyof SessionSnapshot] === published[key as keyof SessionSnapshot])) return;
+    published = updated;
+    beforeNotify?.();
+    for (const listener of listeners) listener();
   }
 
   function endGeneration(next: SessionPhase, why?: SessionReason) {
@@ -48,13 +67,12 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
     installationId = undefined;
     verifiedUser = null;
     loginAllowed = false;
-    transition(next, why);
-    previous.abort();
+    transition(next, why, () => previous.abort());
     return generation;
   }
 
   function profileAccess() {
-    return access ? { generation, accessVersion, accessToken: access.token } : null;
+    return access ? { generation, accessVersion, accessToken: access.token, generationSignal: lifetime.signal } : null;
   }
 
   function getSession() {
@@ -66,8 +84,8 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
     return stamp.generation === generation && stamp.accessVersion === accessVersion && !!access;
   }
 
-  function isAccessExpired() {
-    return !access || access.expiresAt <= now();
+  function isAccessExpired(withinMs = 0) {
+    return !access || access.expiresAt <= now() + withinMs;
   }
 
   function publishAccess(pair: MobileSessionResponse) {
@@ -103,6 +121,10 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
           break;
         case 'pending':
           transition('reauthRequired', 'refresh-uncertain');
+          break;
+        case 'damaged':
+          void storage.invalidate();
+          transition('reauthRequired', 'damaged');
           break;
         default:
           transition('reauthRequired', result.status);
@@ -221,7 +243,7 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
         }
         record = next;
       }
-      verifiedUser = id;
+      verifiedUser = Object.freeze({ ...user });
       transition('authenticated');
       return true;
     }).finally(() => {
@@ -231,10 +253,24 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
     return task;
   }
 
-  function profileUnavailable(stamp: AccessStamp) {
-    if (matches(stamp) && verifiedUser === null && flight?.generation !== generation) {
-      transition('recoverable', 'profile-unavailable');
+  function profileUnavailable(stamp: AccessStamp, why: 'profile-unavailable' | 'profile-format' = 'profile-unavailable') {
+    if (matches(stamp) && flight?.generation !== generation) {
+      transition('recoverable', why);
     }
+  }
+
+  async function rejectProfile(stamp: AccessStamp, why: 'rejected' | 'profile-forbidden') {
+    if (!matches(stamp)) return false;
+    const previous = record?.refreshToken;
+    endGeneration('reauthRequired', why);
+    const local = storage.invalidate();
+    void remoteLogout(previous);
+    await local;
+    return true;
+  }
+
+  function signalForGeneration(current: number) {
+    return current === generation ? lifetime.signal : undefined;
   }
 
   async function signOut() {
@@ -356,7 +392,8 @@ export function createSessionCoordinator({ storage, api, newId, now = Date.now, 
   }
 
   return {
-    snapshot, restore, beginLogin, rejectLogin, acceptLogin, confirmUser, profileUnavailable,
+    snapshot, subscribe, restore, beginLogin, rejectLogin, acceptLogin, confirmUser, profileUnavailable, rejectProfile,
+    signalForGeneration,
     signOut, refresh, getSession, profileAccess, isAccessExpired, onUnauthorized,
   };
 }

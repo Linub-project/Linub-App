@@ -1,6 +1,7 @@
 import { fetch as expoFetch } from 'expo/fetch';
 
 import { getEnvironment } from '@/config/runtime';
+import { getRuntimeAuth } from '@/features/auth/runtime';
 import { createApiClient, type ApiSessionAdapter } from './client';
 
 export function createRuntimeApiClient(session?: ApiSessionAdapter, resolveEnvironment = getEnvironment) {
@@ -8,4 +9,8 @@ export function createRuntimeApiClient(session?: ApiSessionAdapter, resolveEnvir
   return createApiClient(resolveEnvironment, { fetch: expoFetch, session });
 }
 
-export const apiClient = createRuntimeApiClient();
+const unconfiguredClient = createRuntimeApiClient();
+
+export const apiClient: ReturnType<typeof createApiClient> = {
+  request: (path, options) => (getRuntimeAuth()?.client ?? unconfiguredClient).request(path, options),
+};

@@ -2,11 +2,13 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { NavigationBar } from 'expo-navigation-bar';
 import { DefaultTheme, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { useEffect, type PropsWithChildren } from 'react';
 import { Appearance } from 'react-native';
 
 import { ToastProvider } from '@/components/feedback/Toast';
-import { createQueryClient } from '@/query/client';
+import { AuthProvider } from '@/features/auth/context/AuthProvider';
+import { getRuntimeAuth } from '@/features/auth/runtime';
+import { appQueryClient } from '@/query/client';
 import { connectQueryLifecycle } from '@/query/connectivity';
 import { colors } from '@/theme/tokens';
 
@@ -24,7 +26,7 @@ const theme = {
 };
 
 export function AppProviders({ children }: PropsWithChildren) {
-  const [client] = useState(createQueryClient);
+  const auth = getRuntimeAuth();
   useEffect(() => {
     Appearance.setColorScheme('light');
     return connectQueryLifecycle();
@@ -32,10 +34,10 @@ export function AppProviders({ children }: PropsWithChildren) {
 
   return (
     <ThemeProvider value={theme}>
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={appQueryClient}>
         <StatusBar style="dark" />
         <NavigationBar style="light" />
-        <ToastProvider>{children}</ToastProvider>
+        <AuthProvider application={auth}><ToastProvider>{children}</ToastProvider></AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );
