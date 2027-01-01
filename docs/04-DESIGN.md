@@ -185,12 +185,15 @@ src/app/
 
 ### P2-A 인증 화면 흐름
 
-P2-A-II는 기존 개발 도구에 통합 검증 모달을 추가했다. 다섯 탭과 공개 정보 화면은 그대로 접근할 수 있다. 다음 UX는 P2-A-III의 로그인·회원가입·보호 라우트 연결에 적용한다.
+P2-A-III의 로그인과 회원가입 화면은 공통 로고 헤더, Safe Area, 키보드 대응 스크롤, 인라인 오류를 사용한다. 내 정보는 공개 이용 안내 또는 서버가 확인한 기본 프로필·자격 인증 상태를 표시한다. 로그아웃은 ConfirmDialog로 확인한다.
 
 - 가입은 이메일 입력→REGISTER 코드 발송→코드 입력·확인→비밀번호·닉네임 입력→제출→로그인 순서로 안내한다. 확인한 코드는 화면 메모리에서 제출까지 유지하고 이메일 변경·재발송·화면 이탈·가입 완료 시 지운다. 이미 사용됨, 횟수 초과, 만료는 서버 코드에 따라 로그인 또는 코드 재발송 안내를 제공한다.
 - 로그인은 서버 응답 뒤 기기 저장과 회원 정보 확인이 끝나면 성공으로 표시한다. 권한이 없는 화면은 로그인된 세션에서도 별도 안내한다. 보호 라우트는 복구 중에는 로딩 화면을 표시하고, 승인된 내부 경로만 로그인 이후 복귀 대상으로 사용한다.
 - 일시 장애는 자격 거절과 구분해 재조회 또는 공개 홈 버튼을 제공한다. 갱신 결과가 불분명하면 이전 값으로 자동 갱신을 반복하지 않고 다시 로그인할 수 있게 안내한다. 로그아웃은 보호 화면을 닫고 기기 종료와 서버 폐기 미확인을 별도로 표시한다. [상태별 전환](03-ARCHITECTURE.md#모바일-인증-상태와-http-client)
-- 공개 탭은 `booting`에도 열린다. 보호 화면은 `canAccessProtected`로 진입을 제어하고 미확인 복구 중에는 로딩, `recoverable`과 `canRetryRecovery`에는 다시 확인, `needsReauthentication`에는 재로그인 진입점을 사용한다. `switching/signingOut`에서는 보호 콘텐츠를 닫는다. P2-A-III 라우터는 취소 시 공개 화면으로 돌아가고, 로그아웃·세대 교체 후 이전 보호 스택을 제거한다. 인증 심사 화면은 확인된 `isCertified`에 맞춰 다시 평가한다. [공통 판정 인터페이스](03-ARCHITECTURE.md#p2-a-ii-appproviders와-인증-경계)
+- 공개 탭은 `booting`에도 열린다. 보호 화면은 미확인 복구 중 로딩을 표시하고, 재조회가 가능한 오류에는 다시 확인, 종료된 세션에는 재로그인 진입점을 제공한다. 시험과 커뮤니티에서는 비회원도 탭에서 로그인 안내까지 이동할 수 있다. [접근과 복귀](03-ARCHITECTURE.md#p2-a-iii-인증-화면과-보호-경로)
+- 두 약관은 웹 `src/components/static/{terms,privacy}/snapshot/0.1.jsx`의 본문·목록·표·링크와 시행일을 네이티브 모달로 옮겼다. 표는 가로로 스크롤할 수 있고, 모달을 닫으면 입력과 동의가 유지된다. 웹·Linux Lab 조항의 모바일 출시 적합성과 동의 버전 기록은 사용자 검토 사항이다.
+- API 37 에뮬레이터에서 보호 진입, 로그인·가입, 기본 회원 정보와 확인 창을 캡처했다. 모든 인증 입력은 로컬 fixture에서 시험했다. [로그인](screenshots/p2aiii/02-login.png), [가입](screenshots/p2aiii/04-signup.png), [이메일 확인](screenshots/p2aiii/05-email-verified.png), [이용약관](screenshots/p2aiii/06-terms.png), [내 정보](screenshots/p2aiii/08-member-account.png), [로그아웃](screenshots/p2aiii/10-logout-confirm.png), [재로그인 안내](screenshots/p2aiii/11-reauthentication.png)
+- 840×1900 에뮬레이터에서 1.5배 글자와 시스템 다크 모드를 적용해 로그인 화면의 오류 안내·입력·버튼과 앱 라이트 모드를 확인했다. [좁은 화면과 큰 글자](screenshots/p2aiii/12-large-text-login.png)
 
 ### P0-T에서 확인한 화면 상태
 

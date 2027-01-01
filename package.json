@@ -52,7 +52,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test scripts/p0t.test.mjs scripts/p1.test.mjs scripts/p2ai.test.mjs scripts/p2aii.test.mjs"
+    "test": "node --test scripts/p0t.test.mjs scripts/p1.test.mjs scripts/p2ai.test.mjs scripts/p2aii.test.mjs scripts/p2aiii.test.mjs"
   },
   "private": true
 }

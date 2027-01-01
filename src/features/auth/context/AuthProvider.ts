@@ -4,6 +4,8 @@ import {
 } from 'react';
 
 import type { PrivateQueryScope } from '../../../query/client.ts';
+import type { Environment } from '../../../config/environment.ts';
+import type { AuthApi } from '../api/authApi.ts';
 import type { MobileLoginRequest } from '../api/types.ts';
 import type { AuthApplication, LoginResult, LogoutResult, RecoveryResult } from '../application.ts';
 import type { SessionSnapshot } from '../session/types.ts';
@@ -25,7 +27,9 @@ export type AuthContextValue = {
   canRetryRecovery: boolean;
   isCertified: boolean;
   scope: PrivateQueryScope | null;
-  login(input: MobileLoginRequest): Promise<LoginResult>;
+  environment: Environment | null;
+  registration: Pick<AuthApi, 'signup' | 'sendSignupEmail' | 'verifySignupEmail'> | null;
+  login(input: MobileLoginRequest, signal?: AbortSignal): Promise<LoginResult>;
   logout(): Promise<LogoutResult>;
   retryRecovery(): Promise<RecoveryResult>;
   canCommitProtected(scope: PrivateQueryScope): boolean;
@@ -68,6 +72,12 @@ export function AuthProvider({ application, children }: PropsWithChildren<{ appl
       canRetryRecovery: phase === 'recoverable' && application !== null,
       isCertified: user?.role === 'USER' && user.certificated === true,
       scope,
+      environment: application?.environment ?? null,
+      registration: application ? {
+        signup: application.api.signup,
+        sendSignupEmail: application.api.sendSignupEmail,
+        verifySignupEmail: application.api.verifySignupEmail,
+      } : null,
       login: application?.login ?? unavailable.login,
       logout: application?.logout ?? unavailable.logout,
       retryRecovery: application?.retryRecovery ?? unavailable.retryRecovery,

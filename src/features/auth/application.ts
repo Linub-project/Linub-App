@@ -129,14 +129,19 @@ export function createAuthApplication({ environment, storage, queryClient, lifec
     }
   }
 
-  async function login(input: MobileLoginRequest): Promise<LoginResult> {
+  async function login(input: MobileLoginRequest, signal?: AbortSignal): Promise<LoginResult> {
     if (!isLoginInput(input)) return { outcome: 'failed', kind: 'input' };
+    if (signal?.aborted) return { outcome: 'superseded' };
     if (loginGeneration === session.snapshot().generation) return { outcome: 'busy' };
     if (!isOnline()) return { outcome: 'recoverable', reason: 'offline' };
 
     const starting = session.beginLogin();
     const generation = session.snapshot().generation;
     loginGeneration = generation;
+    const cancel = () => {
+      if (current(generation) && !session.snapshot().user) void logout();
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       const lease = await starting;
       await cleanup;
@@ -154,6 +159,7 @@ export function createAuthApplication({ environment, storage, queryClient, lifec
       }
       return { outcome: 'recoverable', reason: 'storage' };
     } finally {
+      signal?.removeEventListener('abort', cancel);
       if (loginGeneration === generation) loginGeneration = undefined;
     }
   }

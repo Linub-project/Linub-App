@@ -442,3 +442,24 @@ COMPLETED · 2027-01-01 KST. 앱 인증 구현, 로컬 fixture 연동 및 Androi
 fixture 재현은 `node scripts/p2aii-fixture.mjs`로 시작한다. ADB에서 `tcp:8871`을 reverse하고 `EXPO_PUBLIC_APP_ENV=local`과 `EXPO_PUBLIC_LINUB_AUTH_FIXTURE=1`을 설정한 Metro를 로드한다. Home의 Auth Integration 모달에서 서버 통계를 확인할 수 있다. 네이티브 모드 변경은 격리 APK에 재빌드해 적용한다.
 
 P2-A-III는 별도 승인 후 `context/AuthProvider.ts`의 `useAuth`·`ProtectedContent`, `application.ts`의 작업 결과 타입과 `PrivateQueryScope`로 시작한다. 실제 격리 HTTPS, Android 실기기, iOS·Keychain 및 네이티브 전송, 재설치·백업, 운영 DB, 서명 빌드 및 기존 보안 보류 항목은 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)에서 관리한다.
+
+## P2-A-III 인증 UI와 내 정보
+
+COMPLETED · 2027-01-01 22:55 KST. 앱 인증 UI, 로컬 fixture 연동과 Android 에뮬레이터 검증을 완료했다. 실제 HTTPS·iOS·출시 검증은 별도 단계다.
+
+| 작업 | 상태와 결과 |
+| --- | --- |
+| P2-A-III.0 | 기존 엔진·공통 UI·라우터·B-01·웹 약관 원문 확인 |
+| P2-A-III.1–.4 | `(auth)` 그룹, 로그인, 코드 기반 가입, v0.1 약관·개인정보처리방침과 필수 동의 연결 |
+| P2-A-III.5–.8 | `(member)`의 실제 `/account/profile` 보호, 허용 경로 복귀, 시험·커뮤니티 탭의 진입 안내, 내 정보, 로그아웃·재인증·오프라인 상태 연결 |
+| P2-A-III.9 | Node·React, Expo Go와 독립 APK, Android JS export와 공통 검사 통과 |
+| P2-A-III.10 | 기능·연동·아키텍처·디자인·로드맵·체크포인트 갱신과 세 저장소 비교 |
+
+- `npm.cmd test` 87/87(이전 73개, 신규 14개), Expo Agent CLI typecheck·lint·`install --check` 통과. 이메일 변경·재발송 경합, 코드 만료·횟수 제한, 응답 유실 이후 가입 재제출 금지, 로그인 중 화면 이탈과 세션 무효화를 확인했다. TS 실행 시점 모듈 98개에서 순환과 공통 UI의 feature 역참조를 검사했고, 9개 route, 문서 링크 및 `git diff --check`를 확인했다. Android release JS·source map에서 개발 fixture 모듈과 origin·표식이 제외됐다.
+- Expo Go에서 실제 화면으로 비회원 내 정보, 입력 오류·로그인 실패·비밀번호 표시 전환·완료 키, 코드 발송 및 확인, 필수 미동의 차단, 약관 열람 후 입력 유지, 가입 201과 신규 계정 로그인, 시험 탭 복귀 및 취소 Back, 회원 내 정보와 로그아웃 확인·취소를 확인했다. 웹 약관 원문과 앱의 텍스트 509개 조각, 구조 요소 703개를 대조했다.
+- 독립 APK `dev.linub.p1verification`은 P2-A-II의 CNG 플러그인이 포함된 기존 x86_64 파일을 재사용했다. SHA-256 `67ED04EAEF183D0AA5046A0EAAD512AFA68E339903C61B5D1CB09EA14093B030`. 최신 Metro의 실제 로그인 화면에서 테스트 B를 저장하고 새 PID로 시작했다. 오프라인 콜드 스타트에서 보호 정보 차단과 회전 0회, 재연결 후 `/me` 503과 수동 재조회 성공, 이 경로의 회전 1회를 확인했다. 독립 APK에서 Agent CLI smoke의 부팅·reload·runtime·오류 감시 5초를 통과했다.
+- 독립 APK의 오프라인 로그아웃에서 기기 종료·서버 종료 미확인 안내 및 원격 POST 0회, 재실행 후 익명 상태를 확인했다. 초기 AVD에서 시스템 설정까지 ADB 입력이 응답하지 않아 스냅숏을 로드하지 않는 콜드 부팅으로 해결했다. 이후 테스트 A로 전환해 이전 정보 차단과 이미지 조회 실패의 기본 Avatar를 확인했다. 보호 프로필에서 백그라운드 전환 뒤 세션이 거절된 같은 PID에서 재로그인 안내와 Android Back의 이전 프로필 제거, 테스트 B 재로그인을 확인했다. Android 시스템 Back으로 앱 정보에서 내 정보 복귀도 확인했다. 복구 화면의 로그인 진입에서도 탭 복귀 대상을 유지하도록 맞췄고 이미 확인된 회원이 시험 복귀 대상의 로그인 링크를 열 때 독립 APK에서 시험 탭으로 돌아갔다.
+- 840×1900, 1.5배 글자와 시스템 다크 모드에서 로그인 화면의 문구·입력·버튼 및 앱 라이트 모드를 확인했다. 설정은 시험 전 값으로 복원했다. 스크린샷 12장은 `docs/screenshots/p2aiii/`에 보관한다. [화면 증적](04-DESIGN.md#p2-a-인증-화면-흐름)
+- App `2e31c06d1dedacfcc132069695691a0ea7f2a677` (master)는 깨끗하게 시작했고 이번 단계 변경 47개가 작업 트리에 있다. BE `346a91802bcd08bf34479efcc9c77bd9f13a0742` (mobile)의 기존 Java 파일 4개 diff 해시는 시작·종료 모두 `3230df61ce47404f175423a583c978bd004112bf`다. FE `fec93cd507b3d6aeca358503ee7e09effb4246c8` (develop)는 깨끗하다. Agent CLI가 `--go`에서도 자동으로 추가한 네이티브 설정과 의존성은 시작 상태로 돌리고, Metro와 기존 APK를 사용했다. App의 `app.json`, lock, CNG 플러그인은 기준과 일치하며 신규 의존성은 없다. 커밋과 푸시는 수행하지 않았다.
+
+로컬 재현은 `node scripts/p2aii-fixture.mjs`, ADB의 `tcp:8871`·`tcp:8083` reverse, `EXPO_PUBLIC_APP_ENV=local` 및 `EXPO_PUBLIC_LINUB_AUTH_FIXTURE=1`의 `expo start --go --offline --port 8083`을 사용한다. 다음 작업은 별도 승인 후 P2-A-IV에서 격리 HTTPS·DB·메일 수신함을 준비하고 실제 로그인·가입·회전·폐기를 확인하는 것이다. Android 실기기, iOS·Keychain, 백업·재설치, 서명 빌드, 한국어 IME 조합과 Web는 이번 실행 범위에서 각각 미검증 또는 제외로 관리한다. [후속 조건](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)

@@ -135,6 +135,14 @@ src/
 
 다음 화면 단계의 연결은 `context/AuthProvider.ts`의 `useAuth(): AuthContextValue`와 `ProtectedContent`에서 시작한다. `status: AuthStatus`, `reason`, `user: AuthUser | null`, `generation`과 `accessVersion`을 구독한다. UI 판정은 `isAuthenticated`, `canAccessProtected`, `isBooting`, `needsLogin`, `needsReauthentication`, `canRetryRecovery`, `isCertified`를 사용한다. `isCertified`는 서버 확인 `role === 'USER'`과 `certificated === true`가 필요하다. `scope: PrivateQueryScope | null`로 보호 Query를 열고 `ProtectedContent`는 세대별로 보호 트리를 언마운트한다. `login(input: MobileLoginRequest): Promise<LoginResult>`, `logout(): Promise<LogoutResult>`, `retryRecovery(): Promise<RecoveryResult>`로 인증 작업을 호출한다. 결과 타입은 `application.ts`에 있다. [후속 Router UX](04-DESIGN.md#p2-a-인증-화면-흐름)
 
+### P2-A-III 인증 화면과 보호 경로
+
+Root Stack의 `(auth)`는 `/login`·`/signup`을 탭 바 밖에서 연다. 공개 다섯 탭은 부팅 상태와 독립적으로 진입할 수 있다. `(member)`의 읽기 전용 `/account/profile`은 `Stack.Protected`의 가드가 꺼지면 활성 화면과 히스토리에서 제거된다. 시험·커뮤니티 탭과 내 정보 탭에는 회원 부분만 `ProtectedContent`로 조립한다. 해당 트리는 미확인 상태에서 마운트하지 않으며 세대 변경 시 해제된다. 화면 제한은 서버 인가에 더해 적용한다. [Expo Router 보호 라우트](https://docs.expo.dev/router/advanced/protected/)
+
+`returnPath.ts`는 `/`, `/exam`, `/community`, `/account`, `/account/profile`의 정확한 문자열만 승인한다. 파라미터와 외부 주소·미구현 경로는 홈으로 대체한다. 로그인 화면은 요청 당시 시도에서 새로 확인한 세대와 현재 scope를 비교해 복귀를 한 번만 실행한다. 화면 이탈로 시작한 요청이 취소되면 해당 로그인 세대의 미확인 자격을 기존 종료 처리로 정리한다. 로그아웃 결과는 종료 세대의 내 정보 화면에서만 표시한다.
+
+`useSignup`은 이메일마다 현재 작업의 AbortController를 보관한다. 이메일 변경·재발송·화면 이탈에서 작업을 끝내고 늦은 응답을 폐기한다. 검증한 가입 코드·비밀번호는 화면 메모리에만 두며 라우트, Query, 저장소에 넣지 않는다. 약관은 화면 위의 네이티브 모달에 표시해 가입 폼의 수명을 유지한다.
+
 ## 학습 진행 복구
 
 **확정 범위** F-EXAM-02/F-LEARN-02의 선택 및 현재 위치는 F-APP-05가 프로세스 재시작 이후 복구한다. 자유 풀이와 복습 화면에 있던 문제 배열·보기 섞기와 Context 보관은 현재 정적 FE 구현이며, 복습 응답의 `ProblemReviewResponse`에서는 오답 기록 ID와 문항 ID가 다르다. 모의시험은 기존 서버 세션으로만 읽어온 상태를 표시한다.
