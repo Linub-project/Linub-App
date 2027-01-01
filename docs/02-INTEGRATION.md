@@ -44,18 +44,29 @@ P2는 `createRuntimeApiClient(session)`에 `ApiSessionAdapter`를 주입한다. 
 
 ## 엔드포인트 전수 인벤토리
 
-현재 BE에서는 112개 REST 매핑과 `WebConfig`의 정적 리소스 패턴 1개, `WebSocketConfig` 1개가 확인된다. 활성 진입점은 114개다. 웹 소스, 앱 전환과 로드맵의 API 참조는 이 표의 ID를 따른다. 권한은 정적 소스 기준이며 실제 Cloud/proxy 경로는 추후 확인한다. 왼쪽의 경로 변수는 명시된 URL 위치와 Controller 시그니처를 따른다. `Pageable`은 `page` 0 기반, `size`, `sort=필드,asc|desc`다. FE의 URL 페이지는 해당 화면에서 1 기반 표시한다. Spring Page의 `content,totalElements,totalPages,number,size,numberOfElements`를 adapter에서 읽고 직렬화 형식은 스테이징 fixture로 고정한다. 성공 응답은 DTO, 숫자, 목록, 파일 또는 빈 본문이다. BaseException은 `{success:false,code,message}`와 코드별 HTTP 상태다.
+현재 BE에서는 116개 REST 매핑과 `WebConfig`의 정적 리소스 패턴 1개, `WebSocketConfig` 1개가 확인된다. 활성 진입점은 118개다. 웹 소스, 앱 전환과 로드맵의 API 참조는 이 표의 ID를 따른다. 권한은 정적 소스 기준이며 실제 Cloud/proxy 경로는 추후 확인한다. 왼쪽의 경로 변수는 명시된 URL 위치와 Controller 시그니처를 따른다. `Pageable`은 `page` 0 기반, `size`, `sort=필드,asc|desc`다. FE의 URL 페이지는 해당 화면에서 1 기반 표시한다. Spring Page의 `content,totalElements,totalPages,number,size,numberOfElements`를 adapter에서 읽고 직렬화 형식은 스테이징 fixture로 고정한다. 성공 응답은 DTO, 숫자, 목록, 파일 또는 빈 본문이다. BaseException은 `{success:false,code,message}`와 코드별 HTTP 상태다.
 
 | 분류 | 뜻 | 수 |
 | --- | --- | --- |
 | 그대로 | 현재 계약 사용 | 46 |
-| 앱 처리 | 네이티브 직렬화, 파일, 캐시, 클라이언트 흐름 수정 | 14 |
+| 앱 처리 | 네이티브 직렬화, 파일, 캐시, 클라이언트 흐름 수정 | 18 |
 | 신규 계약 | 아래 신규 설계 인벤토리에서만 집계 | 0 |
 | 수정 검토 | 보안/계약 검토 이후 사용 | 3 |
 | 검증 | 실기기 또는 격리 환경에서 검증 후 채택 | 3 |
 | 제외 | 관리자·Lab·웹 인증 전용·미연결/비이전 API | 48 |
 
 FE 열의 함수는 `apis/<모듈>.js` 또는 명시한 Context/기능 기준이다. 함수가 있어도 UI 호출이 없는 경우 [대조 결과](#fe와-be-불일치-및-미연결-진입점)와 [파일 접근 제어 계약](#파일-접근-제어-계약)에 표시한다. JSON DTO와 관련 model은 아래 필드 표를 따른다. ¹ 사전 공개 URL 패턴과 회원 principal 요구가 겹친다.
+### MobileAuthController
+
+BE `controller/authentication/MobileAuthController.java`. [B-01 상세 계약](#b-01-모바일-인증-계약)
+
+| ID | 메서드와 경로 | 권한 | 요청 | 응답 | BE 메서드 / FE 호출 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A-MOB-01 | POST `/api/v1/auth/mobile/login` | 공개 | `MobileLoginRequest` | 200 `MobileSessionResponse` | `login` / — | 앱 처리 |
+| A-MOB-02 | POST `/api/v1/auth/mobile/refresh` | refresh 자격 | `MobileRefreshRequest` | 200 `MobileSessionResponse` | `refresh` / — | 앱 처리 |
+| A-MOB-03 | POST `/api/v1/auth/mobile/logout` | refresh 자격 | `MobileLogoutRequest` | 204 | `logout` / — | 앱 처리 |
+| A-MOB-04 | POST `/api/v1/auth/mobile/signup` | 공개 | `MobileSignupRequest` | 201 | `signup` / — | 앱 처리 |
+
 ### AdminCertificationController
 
 BE `controller/admin/AdminCertificationController.java`
@@ -641,7 +652,7 @@ A-FILE-04는 삭제된 `/files/**` 정적 매핑의 이전 ID다. 현재 엔드�
 
 | 항목 | 최종 설계 상태 | 기존 웹 계약 |
 | --- | --- | --- |
-| B-01 | 모바일 전용 인증 확정. A-MOB-01–04 개발 | A-AUTH-01–03, A-AUTH-06의 웹 DTO·쿠키·경로 유지 |
+| B-01 | 모바일 전용 인증 A-MOB-01–04 구현 확인 | A-AUTH-01–03, A-AUTH-06의 웹 DTO·쿠키·경로 유지 |
 | B-02 | 모의시험 시간·동시성의 격리 검증을 유지. 필요할 때 서버 기준 경과/버전·상태 계약을 별도 승인 | 신규 결과 API와 연결하지 않는다. 기존 A-EXAM-08–13 유지 |
 | B-03 | 사용자 BE 변경으로 A-NOTE-02 소유자 검사 구현 | 정상 200 빈 본문 유지. 타인 403 `NOT_002`, 미존재 404. 격리 회귀 검증 대기 |
 | B-04 | 사용자 BE 변경으로 저장 루트 분리와 A-MEDIA-01–04 구현. 기존 예시 파일 이관 생략 | FE는 [실제 계약](#파일-접근-제어-계약)에 맞춰 기존 비공개 표시를 전환. 공개 자산과 기존 보호 다운로드 계약 유지 |
@@ -681,25 +692,117 @@ A-FILE-04는 삭제된 `/files/**` 정적 매핑의 이전 ID다. 현재 엔드�
 | `dictionary/command/SubcommandListResponse` | `id:Long; name:String; description:String` |
 ### B-01 모바일 인증 계약
 
-다음 경로는 승인된 개발 설계다. 구현 시 `controller/authentication/MobileAuthController`, `flow/authentication`, `model/authentication` 컨벤션을 따르고 이메일 정규화·비밀번호 비교·중복 가입 검사·이메일 확인·가입 이벤트 같은 도메인 규칙을 공유한다. 웹 쿠키 응답을 만드는 `CookieUtil` 호출은 기존 웹 Flow에서 유지한다. 앱 Flow는 Cookie 입출력이 없다. 비활성 계정의 자동 재활성화는 현재 웹 LoginFlow 및 UserScheduler의 상태 의미가 혼재하므로 승인된 상태 규칙이 마련되기 전에는 ACTIVE 계정만 모바일 세션을 발급한다.
+기준은 `Linub-BE@346a918`의 `controller/authentication/MobileAuthController.java`, `flow/authentication/Mobile{Login,Refresh,Logout,Signup}Flow.java`, `model/authentication/Mobile*`다. 네 POST는 `JwtAuthenticationFilter`에서 Bearer 처리 전에 분기한다. Cookie가 필요 없고 `Set-Cookie`를 발급하지 않는다. 성공과 Controller에서 처리한 실패에 `Cache-Control: no-store`가 적용된다. 격리 환경에서 HTTP와 MySQL을 검증했으며 운영 주입값과 HTTPS 브라우저 정책은 검증 대기다. [검증 기록](CHECKPOINT.md#p2-b-인증-구현-검토)
 
-| 신규 ID | 경로와 메서드 | 주체 및 요청 | 성공 및 상태 변화 | 오류 및 검증 |
-| --- | --- | --- | --- | --- |
-| A-MOB-01 | POST `/api/v1/auth/mobile/login` | 공개, `MobileLoginRequest {email,password}` | 200 `MobileSessionResponse {accessToken,refreshToken,accessExpiresAt,refreshExpiresAt}`, 기기별 새 세션 생성 | 400 형식, 401 일반화된 인증/세션 발급 실패, 429 제한. 기존 EmailAddress·암호 검증 사용. 두 필드 크기 한정, 패스워드 trim 금지 |
-| A-MOB-02 | POST `/api/v1/auth/mobile/refresh` | 앱 전용 refresh 자격증명, `MobileRefreshRequest {refreshToken}` | 200 MobileSessionResponse, 이전 refresh 소모 및 새 쌍 발급 | 400 형식, 401 만료/폐기/재사용, 429 제한, 503 일시 오류. 토큰 형식·길이, 세션의 상태/사용자 상태·만료를 검사 |
-| A-MOB-03 | POST `/api/v1/auth/mobile/logout` | `MobileLogoutRequest {refreshToken}`, 만료된 Access Token과 독립 | 204, 전달된 유효한 자격증명에 해당하는 세션만 폐기. 이미 폐기·알 수 없는 세션도 동일 204 | 400 형식, 429 제한, 503 처리 실패. 클라이언트가 지정한 userId나 식별자만으로 폐기 불가 |
-| A-MOB-04 | POST `/api/v1/auth/mobile/signup` | 공개, `MobileSignupRequest {email,password,confirmPassword,nickname}` | 201 빈 본문, 가입 완료 후 별도 A-MOB-01. 쿠키나 세션 발급 없음 | 400 입력·이메일 등록 검증 실패, 409 중복, 429 제한. A-MAIL-02·A-MAIL-01의 REGISTER 확인을 재사용하고 소비 상태를 가입 성공과 함께 원자적으로 확정 |
+| ID 및 경로 | 요청 JSON 및 인증 | 성공과 부수 효과 | 호출 정책 |
+| --- | --- | --- | --- |
+| A-MOB-01 POST `/api/v1/auth/mobile/login` | `MobileLoginRequest`. `email`은 nonblank·`@Email`·최대 254자, `password`는 nonblank·최대 128자. 원문 비밀번호를 그대로 전송한다. | 200 `MobileSessionResponse`, ACTIVE·USER만 발급. 최근 로그인 시각과 새 세션·credential 저장, 최대 세션 정책 적용 | 자동 재시도 0. 응답 유실 시 추가 세션이 생겼을 수 있다는 점을 고려해 명시적 로그인으로 복귀 |
+| A-MOB-02 POST `/api/v1/auth/mobile/refresh` | `MobileRefreshRequest`. `refreshToken`은 `^[A-Za-z0-9_-]{43}$`. Bearer 없이 호출 | 200 `MobileSessionResponse`, 기존 credential 소비 및 새 토큰 쌍 발급. `refreshExpiresAt`은 새 idle 상한 | 자동 재시도 0. 도달 여부가 불명확하면 이전 값의 자동 전송을 금지 |
+| A-MOB-03 POST `/api/v1/auth/mobile/logout` | `MobileLogoutRequest`, 같은 refresh 형식. Access 만료와 독립 | 204 빈 본문. 일치하는 credential의 세션을 폐기하며 소비된 credential도 허용한다. 미등록 형식 정상 값, 이미 폐기된 세션도 204 | 로컬 폐기가 우선. 원격 미확인과 204를 별도로 표시. 다른 세션과 웹 쿠키에는 영향 없음 |
+| A-MOB-04 POST `/api/v1/auth/mobile/signup` | `MobileSignupRequest`. 로그인과 동일한 이메일 제약. `password` 8–20 ASCII 문자·숫자·`@$!%*?&` 중 각 한 종류 이상, 허용 문자 집합도 이 범위. `confirmPassword` nonblank·8–20자로 정확히 일치. `nickname` `^[가-힣a-zA-Z0-9 ]{2,20}$`·nonblank. `verificationCode` `^[0-9]{6}$` | 201 빈 본문. 가입 증명 소비 및 사용자 생성. 이후 별도 로그인 | 자동 재시도 0. 유실 후 가입 성공 가능성을 안내하고 명시적 로그인으로 유도 |
+| A-MAIL-02 POST `/api/v1/email/send/signup` | `{email}`, 공개. `EmailSendController`는 `@Valid` 없이 역직렬화 | 200 빈 본문. 최신 REGISTER 요청 생성 및 코드 발송 | 메일 발송 재시도 0. 재발송 시 새 요청의 코드를 사용 |
+| A-MAIL-01 POST `/api/v1/email/verify` | `{email,code,purpose:"REGISTER"}`, 공개. `EmailController`에 `@Valid` 없음 | 200 빈 본문. REGISTER 인증을 확인하고 기한을 성공 시점부터 30분으로 변경 | 입력 전환·시도 카운트가 있으므로 자동 재시도 0. 성공한 실제 코드를 가입 요청에 전달 |
+| A-USER-04 GET `/api/v1/users/me` | `Authorization: Bearer <access>`, 본문 없음 | 200 `MeResponse`. 서버가 세션과 DB 사용자 상태를 검사 | 현재 세대의 안전 조회. 접근 실패의 상태별 처리는 [앱 상태 설계](03-ARCHITECTURE.md#모바일-인증-상태와-http-client) |
 
-모바일 API에서는 성공·오류 모두 토큰 응답 캐싱 금지, 기기 및 계정 기준 시도 제한, 정형 오류의 code/HTTP 상태만 관측한다. 공개 인증 요청과 서버 로그에 비밀번호·토큰·이메일 인증코드·삭제 링크를 남기지 않는다. 가입과 로그인은 기존 웹에 영향 없이 신규 경로를 추가한다. 모바일 access는 서버의 Bearer 진입에 결합하되 모바일 세션/용도·발급자·대상 확인을 필수로 한다. 웹 기존 클레임의 전환은 R-INT-07의 별도 보강이다. 모바일 토큰은 앱 사용자 API scope로 제한하고 관리자 발급·접근 권한으로 승격하지 않는다.
+모바일 4개 DTO는 `@Valid @RequestBody`로 검증하고 필드가 모두 필수다. 빈 문자열, null, 누락 및 역직렬화 실패는 해당 제약에 따라 400이다. 비밀번호 Java 정규식은 `^(?=.*[a-zA-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,20}$`다. 이메일의 자동 소문자화나 트림은 서버 계약에 없다. `EmailAddress.from`과 DB collation이 적용된다. A-MAIL-01의 enum 필드에 붙은 `@NotBlank`는 문자열용이고 현재 Controller에서는 Bean Validation 자체가 호출되지 않는다. 앱 입력 검증은 두 이메일 API에도 적용한다.
 
-**서버 모델** MySQL/JPA를 원천으로 제안한다. `MobileAuthSession`에는 sessionId, userId, status, issuedAt, lastRotatedAt, idleExpiresAt, absoluteExpiresAt, revokedAt을 둔다. `MobileRefreshCredential`에는 digest, sessionId, issuedAt, consumedAt, expiresAt을 둔다. 검증된 난수 생성기로 만든 opaque 토큰의 원문은 발급 시 응답에 한 번 제공하고 서버에는 단방향 digest만 저장한다. 회전은 동일 세션을 트랜잭션으로 잠근 뒤 기존 credential 소모와 새 credential 삽입을 함께 커밋한다. 사용 이력은 세션 절대 만료·보존 정책 범위에서 재사용 판단에 필요하다. 재사용 또는 계정 비활성·삭제 시 세션 또는 해당 계정 세션을 폐기하고 감사 이벤트는 민감값 없이 남긴다. 모바일 Access Token은 sessionId와 용도에 바인딩하며 서버의 사용자 및 세션 상태 확인으로 폐기를 적용한다. 사용자 삭제와 관리 제재 시 기존 웹 토큰의 효력도 별도 상태 검사로 차단한다.
+```ts
+type MobileLoginRequest = { email: string; password: string };
+type MobileRefreshRequest = { refreshToken: string };
+type MobileLogoutRequest = { refreshToken: string };
+type MobileSignupRequest = MobileLoginRequest & {
+  confirmPassword: string;
+  nickname: string;
+  verificationCode: string;
+};
+type MobileSessionResponse = {
+  accessToken: string;
+  refreshToken: string;
+  accessExpiresAt: string;
+  refreshExpiresAt: string;
+};
+type SignupEmailSendRequest = { email: string };
+type SignupEmailVerifyRequest = { email: string; code: string; purpose: 'REGISTER' };
+type SignupEmailSendResponse = void;
+type SignupEmailVerifyResponse = void;
+type MobileLogoutResponse = void;
+type MobileSignupResponse = void;
+type MeResponse = {
+  userId: number;
+  nickname: string;
+  role: 'USER' | 'ADMIN';
+  certificated: boolean | null;
+  profileUrl: string | null;
+  email: string;
+  introduce: string | null;
+};
+```
 
-| 저장 기술 | 판단 |
+두 시각은 Java `Instant`이며 격리 HTTP에서 `Z` ISO-8601 문자열을 확인했다. Access는 초 단위 절삭, 회전한 Refresh의 시각은 소수 초가 포함될 수 있다. decoder에서 유효한 UTC 시각과 명시적인 토큰 형식을 확인한다. `MeResponse.userId`는 Java `Long` JSON 숫자이므로 양의 안전 정수만 문자열 캐시 키로 변환한다. 모바일 세션에서 정상 역할은 `USER`다. `profileUrl`이 없는 경우 null이며 profile 이미지는 파일 정책을 따른다.
+
+#### P2-A-I 앱 API 구현
+
+`src/features/auth/api/authApi.ts`가 위 7개 경로를 P1 Client의 동일 origin·`credentials: omit`·`redirect: error` 정책으로 전송한다. 인증 POST는 Bearer와 재전송 정책을 사용하지 않는다. 각 성공 상태와 응답 본문을 구분하고 `decoders.ts`에서 JWT 문자열 구조·43자 opaque token·UTC Instant·안전한 정수와 nullable 회원 필드를 확인한다. 디코더가 정상이라고 해도 사용자 확인은 `/me`가 담당한다. 입력은 필드별로 투영하여 확인 코드나 다른 요청 속성이 잘못된 경로에 포함되지 않게 한다. 로그아웃 요청만 원격 종료 대기를 제한하기 위해 4초 deadline을 사용한다.
+
+`onDispatch`는 P1 transport를 실제로 호출하기 직전에 표시한다. 확인된 미전송은 pending을 되돌릴 수 있다. 전송 후 timeout·network·취소·유실·형식 오류·5xx·빈 401은 처리 여부가 불확실하므로 기존 refresh를 자동 재전송하지 않는다. `401 MOBILE_AUTH_002`는 확정 거절이다. 격리 BE 회귀와 앱 loopback fixture는 별개로 실행했다. [증적](CHECKPOINT.md#p2-a-i-인증-기반과-세션-엔진)
+
+#### 인증 응답과 오류 판정
+
+| HTTP/코드 | 실제 출처 | P2-A 처리 |
+| --- | --- | --- |
+| 400 `GLOBAL_002` | 모바일 DTO·JSON 바인딩 오류. 정규식에 맞지 않는 refresh는 여기에서 걸린다. `MOBILE_AUTH_003`은 서비스의 형식 방어 | 필드 오류 또는 입력 오류. 자동 재시도 0 |
+| 400 `AUTH_002` | 가입 비밀번호 확인 불일치 | 입력 수정 |
+| 400 `EMAIL_001,003,004,005,006,007,009,010` | 목적, 불일치, 이미 인증, 횟수, 길이, 만료, 증명 없음, 이미 소비. 이 경로에서 정상적으로 도달 가능한 코드는 요청 단계에 따라 다름 | 코드 입력·재발송·로그인 동선으로 매핑. 이미 인증된 경우 같은 메모리 코드로 가입을 진행할 수 있음 |
+| 409 `EMAIL_008`·`USER_004` | 발송 시 이미 등록됨·가입 중 사용자 중복 검사. 소비된 proof는 중복 검사보다 먼저 400 `EMAIL_010`이 될 수 있음 | 로그인 안내 |
+| 401 `MOBILE_AUTH_001` | 로그인에서 미존재·암호·상태·역할을 일반화 | 입력 확인 |
+| 401 `MOBILE_AUTH_002` | 만료·폐기·재사용·알 수 없는 자격 등. 재사용 전용 코드 없음 | 모바일 refresh 경로에서 받은 이 코드만 확정 세션 거절로 처리 |
+| 빈 401 `WWW-Authenticate: Bearer` | Bearer 누락 또는 검증 실패 | 보호 요청은 제한된 갱신 후보. 모바일 POST의 예상 밖 빈 401은 원인 불명으로 분류하고 pending을 유지한다. |
+| 빈 403 | 인증은 있으나 권한 거절 | 권한 안내. 토큰 갱신 금지 |
+| 빈 503·`no-store` | `JwtAuthenticationFilter`의 모바일 세션 조회 DB/트랜잭션 오류 | 일시 장애. 자격 유지 및 사용자 요청으로 안전 조회 재시도 |
+| 5xx·`EMAIL_002`·네트워크·timeout·취소·형식 오류 | 앱 client와 메일/서버 오류 | 상태와 전달 확실성으로 분기. refresh 발송 후 불확실하면 재전송 금지 |
+| 503·`MOBILE_AUTH_005` | 모바일 POST의 `TransientDataAccessException`. 실제 잠금 시간 초과에서 JSON과 `no-store`를 확인 | 발송 후에는 회전 미처리를 추정하지 않고 pending을 유지 |
+| 429·`MOBILE_AUTH_004` | enum 선언. 모바일 Rate Limiting은 사용자 보류 | 공통 오류 분류만 적용 |
+
+도메인 오류 본문은 `{success:false,code,message}`다. 코드 없는 오류와 서버 메시지는 상태 기반 안내로 처리한다. 유효하지 않은 Bearer는 공개 경로에서도 필터가 401로 먼저 종료할 수 있다. 네 모바일 POST는 정확한 Method·경로에서 예외적으로 Bearer를 건너뛴다.
+
+#### 토큰, 만료 및 트랜잭션
+
+- `util/MobileTokenProvider.init/createTokenPair/parseClaims`가 Base64 디코딩 32-byte 모바일 키를 사용해 HS256으로 서명한다. 웹 UTF-8 실제 키 바이트와 일치하거나 길이·Access 수명이 부적합하면 초기화 실패다. `sub=userId`, `iss=linub-mobile`, 정확한 `aud={linub-api}`, `sid`, `purpose=MOBILE_ACCESS`, `role=USER`, `jti`, `iat`, `exp`를 발급한다. 서명·issuer·audience·purpose·role·만료 및 필수 `sub/exp/sid`를 검사한다. `jti/iat`의 존재는 별도로 강제하지 않는다. `MobileAccessTokenService`가 양수 사용자 ID, 실제 세션 소유자, ACTIVE 세션 및 ACTIVE·USER 상태를 확인한다.
+- Refresh는 `SecureRandom` 32바이트, 패딩 없는 Base64URL 43자다. `digest`는 UTF-8 토큰 문자열의 SHA-256 소문자 hex 64자다. DB는 digest와 발급·소비·만료 시각만 credential에 저장한다. 모바일 인증 로그는 사용자 식별자·종류 위주이며 원문 토큰·비밀번호는 확인되지 않았다. 격리 테스트에서도 자격값은 출력하지 않았다.
+- `application.properties` 기본값은 Access 15분, idle 14일, absolute 30일, 최대 사용 가능 세션 5개, absolute 이후 7일 보존, 정리 간격 1시간, 배치 200개다. idle 갱신과 Access 만료는 absolute를 초과하지 않는다. `now >= expiry`는 세션·credential 만료다. Access는 새 idle·absolute로도 상한을 둔다. 세션 상한에서 마지막 회전→발급→ID 순으로 오래된 세션을 폐기한다. 운영 주입값은 미확인이다.
+- `MobileAuthSession`은 문자열 UUID PK, 사용자 FK, ACTIVE/REVOKED, 최초 발급·마지막 회전·idle·absolute·폐기 시각을 갖는다. `MobileRefreshCredential`은 digest PK와 세션 FK, 발급·소비·만료 시각을 갖는다. 격리 생성 MySQL에서 두 PK·FK, FK 인덱스를 확인했다. Entity에는 정리 조회용 absolute 복합 인덱스 선언이 없다. 지정 DB의 실제 스키마는 배포 전에 확인한다.
+- `MobileLoginFlow.login`의 User 잠금 트랜잭션에 `createSession`이 `MANDATORY`로 합류한다. `lockCredential`은 먼저 ID projection을 읽고 User → Session → Credential 순서의 비관적 잠금에서 소유권을 재검증한다. refresh는 소비·세션 갱신·신규 credential을 같은 트랜잭션에 둔다. 사용 가능한 세션에서 소비된 credential은 자체 만료보다 먼저 감지하므로 이전 credential이 만료된 뒤라도 세션을 폐기한다. Service가 `Optional.empty()`로 반환해 폐기를 커밋하고, 트랜잭션 밖의 `MobileRefreshFlow`가 401을 만든다. 동시 회전 승자는 최대 한 명이며 뒤 요청의 재사용 감지로 승자의 새 토큰도 무효가 된다. `logout`과 `revokeAllSessions`도 User부터 잠근다. [MySQL locking reads](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html)
+- `MobileAuthScheduler.cleanupExpiredSessions`는 absolute가 cutoff 이하인 ID를 오래된 순으로 조회한다. 개별 `purgeExpiredSession`에서 User→Session 잠금과 소유권·cutoff를 재확인한 뒤 credential 일괄 삭제 후 세션을 삭제한다. 개별 실패를 격리하고 다음 대상을 처리한다. 정리 전에도 만료 세션은 인증에 사용할 수 없다. `revokeAllSessions`는 구현됐고 계정 이벤트 연결은 사용자 보류다. 로그아웃 또는 `revoke` 이후 상태를 ACTIVE로 되돌리는 분기가 없다.
+
+#### 웹과 모바일의 권한 경계
+
+| 요청 | 실제 경계 |
 | --- | --- |
-| MySQL/JPA | 계정 변경과 폐기를 같은 트랜잭션 경계에서 맞추고 동시 갱신·감사의 원천을 둔다. digest unique index, session/user index, 만료 청소 작업을 검증한다. 디스크·조회 부하를 계측 |
-| Redis | 프로젝트에 의존성은 있으나 인증 세션 Repository나 RedisTemplate 사용을 확인하지 못했다. TTL/빠른 차단은 장점이나 Redis 장애·유실·DB 상태와의 원자성 재설계 부담이 있어 초기 필수로 채택하지 않는다 |
+| 공개 사전·검색·공지 진입과 가입 이메일 | 공개 matcher. 사전 메모는 광역 matcher 안에서 principal을 요구하는 기존 위험이 남는다. |
+| 일반 회원 API·me·개인 PDF | 유효한 `AUTH_WEB` 또는 `AUTH_MOBILE`로 기존 `AuthenticatedUser` 전달. PDF는 별도 소유권 계약 적용. |
+| 비공개 이미지 | GET은 인증 후 Flow 소유권 검사. 비회원 문의 이미지 POST는 기존 문의 비밀번호 확인 경로. |
+| 웹 signup/login/reissue | 익명은 가능하되 인증된 `AUTH_MOBILE`은 403. reissue는 웹 쿠키의 토큰과 ACTIVE 검사. |
+| 웹 logout/reset/withdraw 및 Lab REST | `AUTH_WEB` 필요. 모바일로 호출하지 않는다. 메일 withdraw 경로는 별도 공개 matcher에 포함되지 않는다. |
+| 관리자 | `ROLE_ADMIN`. 모바일에서 `ROLE_USER`만 발급. 예외인 임시 관리자 토큰 진입은 익명 공개 위험이 남는다. |
+| Lab WebSocket | HTTP GET matcher가 모바일 Authority를 배제한다. WebSocket `LabHandshakeInterceptor`는 별도 일회용 Lab ticket을 소비하며 직접 JWT를 인증하지 않는다. |
 
-갱신은 세션 세대별 client single-flight를 거친다. 서버는 같은 취소 가능 단위에서 한 번만 회전을 승인한다. 요청이 전송된 뒤 응답이 유실된 경우 기존 refresh를 자동 재전송하지 않는다. 디스패치 전 갱신 중 표시를 로컬 보안 저장에 남기고 확정 응답을 저장하면 제거한다. 불명확 상태로 재실행하면 재인증을 안내하고, 전송 전의 오프라인 오류처럼 원격 처리가 없음을 확인한 경우 기존 세션을 유지한다. 성공 응답이 지연되더라도 로그아웃 또는 계정 전환 세대의 결과는 폐기한다. 이 설계는 자격증명 재전송 유예를 제공하지 않으므로 네트워크 불확실 시 재로그인이 필요할 수 있다. 오프라인 로그아웃은 로컬 키를 즉시 지우고 서버 폐기 미확인을 표시한다. 원격 세션 폐기·만료 정책과 다중 기기 최대 수는 출시 전에 확정한다. 초기 제안은 기기별 독립 세션, 액세스 10–15분, refresh idle 14일·absolute 30일이다. 기존 환경 수명 값은 주입형이라 실제 운영 값은 모른다. OAuth 고수준 회전 원칙을 참고하며 Linub의 사용자 세션 계약은 외부 OAuth 도입을 전제하지 않는다. [RFC 9700 §4.14](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14), [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+`SecurityConfig`는 Stateless, CORS credentials 허용 및 기존 origin 목록, CSRF·HTTP Basic 비활성이다. `FilterRegistrationBean`의 서블릿 중복 등록을 끄고 `UsernamePasswordAuthenticationFilter` 앞에 JWT 필터를 둔다. 검증된 웹 클레임에 `AUTH_WEB`, 모바일 세션에 `AUTH_MOBILE`을 부여한다. 모바일 키·클레임으로 웹 재발급을 받을 수 있는 계약은 없고, 웹 JWT는 모바일 refresh의 opaque 형식과 맞지 않는다. Opaque 값은 Bearer JWT로 처리되지 않는다. 정상 웹 로그인·me·수동 Cookie reissue·logout HTTP와 기존 FE의 Edge localhost 로그인·새로고침 복구·쿠키 제거를 확인했다. 실제 HTTPS CORS와 배포 도메인의 Cookie 정책은 별도다. [Spring Security HTTP 권한 규칙](https://docs.spring.io/spring-security/reference/servlet/authorization/authorize-http-requests.html)
+
+#### 이메일 및 가입
+
+`EmailCodeService.generateVerificationCode`는 SecureRandom으로 100000–999999를 만든다. 목적별 발급 기한은 REGISTER 10분, REISSUE 5분, WITHDRAWAL 3분이다. `Email.verify` 성공 후 +30분, 오입력 5회째 만료다. 최신 행을 createdAt와 PK 역순으로 선택해 잠그며, `EmailCodeService.verifyCode` 및 `MobileSignupFlow.signup`의 `noRollbackFor=EmailVerificationAttemptException`이 오입력 카운트를 커밋한다. 모바일 가입에서 암호 확인→REGISTER proof 검증→중복 검사→proof 소비→User 생성 순으로 처리한다. 실패 카운트 예외는 소비·생성보다 먼저 발생하고, User 저장 실패는 소비를 같이 롤백한다. `UserRegisteredEvent`는 `AFTER_COMMIT`에서 새로운 트랜잭션으로 가입 알림을 만든다. 웹도 동일 최신 proof를 잠그고 소비하지만 `SignupRequest`에 코드가 없어 가입 호출자와 앞선 이메일 확인을 결합하지 못한다. DB UNIQUE와 웹 증명 결합 보류는 아래 이슈를 따른다. [Spring 트랜잭션 롤백 규칙](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)
+
+#### P2-B 결함 및 출시 조건
+
+| 우선순위 | 근거·조건·영향 | 검증과 권장 수정 | P2-A·운영 판단 |
+| --- | --- | --- | --- |
+| Critical · R-INT-06 | `config/SecurityConfig.defaultSecurityFilterChain` 및 `controller/admin/AdminController.getAccessToken`. 임시 관리자 자격 발급 경계가 공개로 남아 공용 인증 위험 | 정적 확인. 공용 배포 전 경로 제거 또는 검증된 관리자 인증을 강제 | fixture 개발 가능, 공용 운영 차단, 사용자 보류 |
+| R-INT-MOB-01 · 격리 재검증 통과 | 사용자 변경의 `SecurityConfig`는 ERROR 디스패치를 허용한다. `MobileAuthController`는 일시 DB 오류를 `503 MOBILE_AUTH_005`로 처리한다. | 격리 MySQL에서 저장 실패 500, 잠금 대기 503, 동작 전후 롤백과 정상 복구, 직접 `/error` 및 미인증 401, 권한 403, `no-store`를 확인했다. | 해당 회귀 통과. 현재 배포 환경의 설정과 실제 HTTPS 통합은 별도 |
+| R-INT-MOB-02 · 격리 재검증 통과 | 사용자 변경의 `User`는 단일 `email` UNIQUE `uk_user_email`을 선언한다. `GlobalExceptionHandler`는 Hibernate에서 이 이름 또는 스키마가 붙은 이름을 확인한다. | 격리에서 인덱스가 단일 컬럼 unique임을 조회했다. 실제 DB 중복 위반이 모바일·웹에서 `409 USER_004`, 가입 증명 미소비, 재호출 성공으로 이어졌다. 별도 이름의 실제 CHECK 제약 위반은 500이었고, 가입 증명이 남아 제약 제거 뒤 가입에 성공했다. | 운영 DB 적용·중복 데이터·마이그레이션 상태는 별도 확인 |
+| High · R-INT-MOB-03 | `SignupFlow.signup`이 웹 호출자가 제출한 코드에 proof를 바인딩하지 않음. `JwtTokenProvider`의 기존 웹 토큰은 용도와 폐기를 분리하지 않음 | 정적 확인. 웹 계약 이행을 승인한 뒤 증명과 토큰 용도·서버 폐기를 적용 | fixture 개발 가능, 공용 운영 승인 보류 |
+| High · R-INT-MOB-04 | `revokeAllSessions`는 호출처가 없고 계정 변경과 연계하지 않는다. 비활성 계정의 access 거절과 영구 폐기 사이에 차이가 있다. `SecurityConfig`에 rate limiting 없음 | 정적 확인. 사용자 확정 보류 P2-B.11.3/11.4. 재활성·비번 변경·탈퇴, 호출 제한 정책을 운영 전 확정 | fixture 개발 가능, 운영 위험 보류 |
+| Medium · R-INT-MOB-05 | `EmailController/EmailSendController`에 `@Valid` 없음. 미형식·누락 요청의 오류 계약이 모바일 DTO와 다르다. `MobileAuthSessionRepository.findExpiredSessions`에는 cutoff용 명시 인덱스 없음 | 소스·격리 인덱스 확인. 승인 후 메일 바인딩·권한 회귀와 데이터 규모에 맞는 인덱스 검토 | fixture 개발 가능, 유효 입력으로 연동하고 오류 매핑과 정리 성능 확인 |
+| Low · R-INT-MOB-06 | `MobileTokenProvider.parseClaims`는 `iat/jti`의 존재를 필수화하지 않는다. 발급 값은 두 클레임을 채운다 | 정적 확인. 필수 여부를 계약에 명시하고 추후 정책 변경 시 표준 라이브러리 검증으로 강제 | P2-A 차단 없음 |
 
 ### 기존 보안 재검증과 조기 보강
 
@@ -806,4 +909,4 @@ A-EXAM-06은 무작위 문제 배열이고, A-PROB-07은 보기 목록, A-PROB-0
 
 ### 인벤토리 최종 집계
 
-실제 매핑은 REST 112개와 정적·소켓 2개로 총 114개다. A-MEDIA-01–04의 구현이 반영됐고 A-FILE-04는 종료된 ID다. 미구현 신규 설계는 HTTP API 23개(A-MOB 4, A-DEL 2, A-SAFE 11, A-MOD 3, A-STUDY 3)와 독립 브라우저 진입 3개(W-DEL)다. 수정 또는 보강 검토는 기존 API 위에서 추적한다. 새 설계의 추가 픽스와 별도 요구가 생기면 새 ID의 신규 범주에 기록한다.
+실제 매핑은 REST 116개와 정적·소켓 2개로 총 118개다. A-MEDIA-01–04와 A-MOB-01–04 구현을 반영했고 A-FILE-04는 종료된 ID다. 미구현 신규 설계는 HTTP API 19개(A-DEL 2, A-SAFE 11, A-MOD 3, A-STUDY 3)와 독립 브라우저 진입 3개(W-DEL)다. 수정 또는 보강 검토는 기존 API 위에서 추적한다. 새 설계의 추가 픽스와 별도 요구가 생기면 새 ID의 신규 범주에 기록한다.

@@ -347,3 +347,82 @@ Windows Android SDK/ADB 경로와 기존 AVD `Medium_Phone`을 찾았다. 첫 �
 ?? src/utils/files.ts
 ?? src/utils/format.ts
 ```
+
+## P2-B 인증 구현 검토
+
+갱신 2027-01-01T11:48:44+09:00 · **P2-B.12–13 검토 및 문서화 COMPLETED.** 백엔드의 A-MOB-01–04 구현을 확인했다. 격리 검증에서 발견한 실패와 운영·플랫폼 게이트는 아래에 남긴다. 사용자의 기존 기본 API 호출 이력은 이 세션의 실행 증적과 별개다.
+
+### 단계별 판정
+
+| 단계 | 상태 및 근거 |
+| --- | --- |
+| P2-B.12.0 | 정적 소스 확인. BE Controller → Flow → Service → Repository → Entity와 FE·App 호출 경계를 추적했다. |
+| P2-B.12.1–.12.2 | 4 API와 검증·응답·JWT·opaque 형식 확인. 격리 HTTP의 날짜, no-store, Cookie 부재, 실제 발급한 정상·만료 Access와 토큰 유형 분리를 검증했다. |
+| P2-B.12.3 | 격리 MySQL 경합 통과. 단일 회전, 폐기 커밋, logout 순서, 상한, rollback을 별도 연결로 확인했다. |
+| P2-B.12.4 | 일반 회원 me 200, 관리자 보호 경로와 Lab REST·웹 전용 접근 403, 필터 DB 실패 503을 확인했다. 공개 모바일 POST의 DB 실패 매핑은 실패로 기록했다. Lab WebSocket은 소스 확인이다. |
+| P2-B.12.5 | 격리 SMTP와 MySQL에서 발급·검증·가입·로그인, 오입력 누적·동시 가입·증명 롤백을 확인했다. 격리 생성 스키마의 `user.email` UNIQUE 부재 확인. |
+| P2-B.12.6 | 정리 및 FK 삭제 순서, 한 세션 정리 실패 뒤 다음 세션 처리·추후 재정리를 격리 검증했다. 계정 이벤트와 전체 폐기 연결은 사용자 승인 보류다. |
+| P2-B.12.7 | Windows, JDK 21.0.5, Gradle 9.7.1, 별도 데이터 디렉터리의 MySQL 8.0.38 InnoDB · `REPEATABLE-READ`, Python 3.13.5, Node 26.13.0. 원본 BE 설정을 배제한 임시 보관본, 독립 루프백 포트와 SMTP 수신기만 사용했다. |
+| P2-B.12.8–.12.9 | 실제 HTTP·동시성 실행 완료. 아래 실패 및 미실행 항목은 별도 추적. |
+| P2-B.12.10 | 기존 웹 HTTP 쿠키 계약과 Edge의 localhost 브라우저 회귀 통과. 실제 스테이징 HTTPS 및 서비스 도메인 검증은 미실행. |
+| P2-B.12.11 | P1 인증 확장·오류·캐시 소스 및 관련 Node 7개, App 타입·lint 통과. |
+| P2-B.13.0–.13.2 | B-01·API 집계와 P2-A 상태 전이를 갱신했다. 변경 범위와 문서 참조를 대조했다. |
+
+### 실제 실행 결과
+
+- 격리 BE에서 `.\gradlew.bat --offline --console=plain bootJar`를 통과했다. 원본 `application.properties`와 `.env`를 읽지 않는 임시 설정으로 신규 DB, dummy JWT 키, 임시 파일 디렉터리 및 루프백 메일 수신기를 지정했다. 정리 검증은 interval 3초, 보조 인스턴스의 실제 Access 만료 시험은 TTL 3초와 MySQL 연결별 잠금 대기 1초를 사용했다. 다른 수명·정리 정책값은 소스 기본값 기반이다. 테스트는 실제 사용자·운영 연결·외부 메일 없이 수행했다.
+- `py -3 -u verify.py`의 14그룹 중 13 통과, 1 실패. 정상 가입·메일·me, 로그인 상태·형식, 만료 credential·세션·비활성, 회전·재사용, 세션 제한, 동시 signup·verify, 정리·웹 HTTP가 통과했다. SQL로 유도한 사용자 저장 실패는 기대 500 대신 **빈 401**이라 실패했다.
+- 서로 다른 HTTP 연결을 동시 해제해 같은 refresh에 `200/401`과 둘째 요청 후 `REVOKED` 커밋, credential 총 2개와 소비 1개, 승자의 신규 Access/Refresh 거절을 확인했다. Refresh·Logout은 8회 경합에서 둘 다 앞서는 결과를 관찰했고 최종은 항상 폐기였다. 로그인 6개를 기존 1개가 있는 사용자에 병행해 최종 ACTIVE 5, REVOKED 2를 확인했다. 동일 proof의 모바일끼리와 웹·모바일의 동시 가입은 각각 한 건만 성공했다. 이메일 오입력 5건 동시 호출 후 실패 횟수 5를 확인했다.
+- `py -3 -u diagnostics.py`는 장애 진단 5그룹 중 4 통과. User 저장, Credential 삽입, Session 삽입 실패 후 기존 데이터가 롤백되고 정상 호출로 복구됐다. 보호 회원 조회의 실제 DB 실패는 빈 503이었다. 다중문 MySQL trigger의 테스트 작성 오류로 정리 부분 실패 항목은 첫 실행에서 실행되지 않았다. 트리거 구분자를 정정한 `py -3 -u followup.py`는 3/3 통과했고, 개별 정리 실패 격리, 보호 범위·자격 유형, refresh/logout의 Bearer 무관 동작을 확인했다.
+- `py -3 -u time-boundaries.py` 2/2 통과. 발급받은 Access의 자연 만료 후 me 401과 Refresh·Logout 성공을 확인했다. 별도 SQL 연결이 User 행 잠금을 유지할 때 MySQL 잠금 시간 초과로 빈 401이 관찰됐다. 별도 조회에서 credential 미소비 상태, 잠금 해제 후 정상 회전을 확인했다. 운영 환경에서 장애 시 코드를 분리할 과제는 [R-INT-MOB-01](02-INTEGRATION.md#p2-b-결함-및-출시-조건)이다.
+- 기존 FE 스냅숏을 `vite build --mode test`로 임시 빌드했다. `node browser-regression.mjs`는 Edge headless의 localhost에서 로그인/me, Secure·HttpOnly·SameSite=None·Path=/ 저장 속성, 페이지 재진입 후 cookie reissue/me, 로그아웃과 쿠키 제거까지 통과했다. 테스트 origin만 브라우저에서 허용했다. 실제 HTTPS cross-site 배포 도메인 검증은 열려 있다.
+- App은 기존 `scripts/p1.test.mjs` 중 환경·Bearer·401·취소·세대·Query 7개, Expo Agent CLI `typecheck` 및 `lint`가 통과했다. P0-T·P1 전수 재실행은 이번 검토 범위 밖이다.
+
+### 미실행·사용자 보류 및 재개
+
+- 개별 JWT 클레임 불일치 경계와 키 초기화 검사는 소스 확인. 독립 Scheduler 다중 인스턴스 및 정리·활성 요청의 동시 겹침, 실운영형 데이터로 마이그레이션과 성능, 실제 응답 패킷 유실, 운영 주입값·HTTPS 검증은 미실행이다. 이전 refresh 재사용과 롤백은 별도 실행 결과로 관리한다.
+- P0-S1 전체와 P0-S2 보호 파일의 실제 통합 완료 상태는 대기다. 기존 인증 위험과 P2-B.11.3/11.4 승인 보류는 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)을 따른다. Android Development Build는 P1의 `expo-constants@58.0.16` Gradle 오류로 차단된 상태다. 실기기, iOS, 앱 자체 SecureStore·설치 표식 검증도 대기다.
+- **P2-A는 별도 승인 후 fixture 기반 개발 가능.** `features/auth`와 `ApiSessionAdapter` 연결, 오류·세대·pending 및 `/me` 설계는 [아키텍처](03-ARCHITECTURE.md#모바일-인증-상태와-http-client)를 따른다. 실제 회원 인증 통합은 BE 오류 응답·DB 이메일 제약 교정과 격리 HTTPS 확인 후, 공용 운영은 기존 보안 보류 해결 및 플랫폼 검증 후 판정한다.
+
+**Git 기준과 변경 범위** App `676c8bff07c6529b21734894f77f055110fea1df`, BE `346a91802bcd08bf34479efcc9c77bd9f13a0742`, FE `fec93cd507b3d6aeca358503ee7e09effb4246c8`. 시작과 종료 HEAD가 동일하다. App에서 `docs/01-FEATURES.md`, `docs/02-INTEGRATION.md`, `docs/03-ARCHITECTURE.md`, `docs/04-DESIGN.md`, `docs/05-ROADMAP.md`, `docs/CHECKPOINT.md`를 수정했다. BE·FE 작업 트리는 깨끗하다. 검증 스크립트는 저장소 밖 임시 디렉터리에 작성했다.
+
+**격리 환경 종료** 이번에 띄운 BE·MySQL·루프백 SMTP 및 브라우저 검증을 종료했다. 임시 데이터와 프로필, fixture 설정 파일을 삭제하는 명령은 자동 정책 검토에서 차단되어 작업 디렉터리 밖 임시 폴더에 실행 자료가 남아 있다. 기존 MySQL 서비스와 원본 저장소에는 이 정리 작업을 적용하지 않았다.
+## P2-A-I 인증 기반과 세션 엔진
+
+2027-01-01T13:05:00+09:00 · **P2-A-I COMPLETED.** 인증 엔진 구현·검증 완료. 격리 Android Development Build도 실행을 확인했다. Expo Go와 로컬 fixture가 App의 운영 HTTPS 통합을 대체하지 않는다.
+
+| 작업 | 결과 |
+| --- | --- |
+| P2-A.0 | 사용자 BE 수정의 격리 회귀 통과. 현재 운영 DB 적용 여부는 미확인. |
+| P2-A.1 | 기존 오류 원인 확인, CNG 및 Android SDK 보완. 짧은 경로·임시 CMake 경로 제한으로 독립 x86_64 APK 빌드·설치·실행 및 저장소 검증 통과. |
+| P2-A.2.1–.2.2 | API 7개, 입력·응답 검증, 기존 P1 Client의 상태·디스패치 표시와 Access version 연결 완료. |
+| P2-A.3.1–.3.3 | SecureStore 레코드와 AsyncStorage 설치 표식, 환경·origin·namespace, 저장 FIFO와 로컬 차단 완료. |
+| P2-A.4.1–.4.3 | 상태 모델, 순수 SessionCoordinator, 세대·Access version 및 계정 확인 완료. |
+| P2-A.5.1–.5.3 | 회전·세대별 single-flight·pending·응답 유실 및 저장·폐기 경합 완료. |
+| P2-A-I.6 | 기존 25개와 신규 26개 Node, loopback fixture, Expo Go, 독립 Android 앱 및 release JS 검증 통과. |
+| P2-A-I.7 | 설계 문서와 Git 변경 범위를 검증했다. 아래에 실행 결과와 재개 지점을 기록한다. |
+
+### BE 수정 재검증
+
+BE의 시작 시점 작업 트리에 있던 Java 수정 4개를 별도 사본에 복제했다. 빈 원본 설정과 테스트 전용 설정, 임시 데이터 디렉터리의 MySQL 8.0.38 InnoDB `REPEATABLE-READ`, JDK 21을 사용했다. 실제 서버·사용자·외부 메일은 사용하지 않았다. `gradlew.bat --offline --console=plain bootJar`, 루프백 `regressions.py` 6개, `time-retest.py` 2개, 별도 CHECK 제약 1개를 실행했다.
+
+- R-INT-MOB-01은 가입·갱신·로그인 저장 실패에서 500과 롤백을 확인했다. 행 잠금 시간 초과는 `503 MOBILE_AUTH_005`와 `no-store`, 보호 세션 조회 중 DB 실패는 빈 503이었다. 직접 `/error`·미인증은 401, 모바일 자격의 관리자 보호 경로는 403이었다. 토큰과 가입 증명은 실패에서 소비되지 않았고 장애 제거 후 정상 동작했다.
+- R-INT-MOB-02는 `information_schema.statistics`에서 `uk_user_email`이 단일 email UNIQUE인 점을 확인했다. 실제 제약 위반에서 모바일·웹 가입 모두 `409 USER_004`, 가입 증명 미소비와 정상 재시도가 확인됐다. 별도 이름의 실제 CHECK 위반은 500이었다. 운영 DB 스키마·마이그레이션은 검증 대기다. [현재 계약](02-INTEGRATION.md#p2-b-결함-및-출시-조건)
+
+### 앱 및 네이티브 증적
+
+- `npm.cmd test` 51/51. 기존 P0-T 9개와 P1 16개, 신규 P2-A-I 26개다. 동일 세대 동시 12개에서 API는 한 번 호출됐고, 지연 401·취소·저장 승인 누락·양 저장소 장애·세대 교체를 통과했다. 실제 루프백 HTTP fixture에서는 가입/메일/me·회전과 서버 처리 후 연결 유실, 재접속 후 pending 차단, 소비 토큰 재사용의 세션 폐기를 확인했다. fixture는 단일 가상 계정과 메모리 세션을 사용하며 실제 MySQL·메일 정책은 BE 테스트 증적을 따른다.
+- Expo SDK 58.1.5, RN 0.88.2에서 `@expo/agent-cli typecheck`·`lint`·`install --check` 통과. TS 모듈 74개의 순환 의존성과 공통 컴포넌트의 feature 역참조, 기존 라우트 동일성 및 `git diff --check`를 검사했다. 두 개발 opt-in을 켠 Android release JS와 소스 맵에 인증·P0-T 개발 도구와 fixture 표식·origin은 없었다.
+- Android `Medium_Phone`의 Expo Go에서 SecureStore 저장·읽기·교체와 AsyncStorage 표식 사용, 실제 force-stop/PID 교체 이후 정상 레코드 복구, pending 재실행 차단, 계정 B 교체 및 삭제 이후 다시 시작해 레코드 없음까지 확인했다. P1 다섯 탭과 기존 Showcase·P0-T 개방도 확인했다. Expo Agent CLI smoke의 번들·runtime·5초 오류 창을 통과했다. 개인 데이터나 토큰 원문은 표시하지 않았다.
+
+### Android Development Build 진단
+
+Gradle wrapper 9.4.1, AGP 9.2.1, Kotlin plugin 2.2.10, New Architecture, NDK 27.1.12297006, 별도 사본의 SDK 호환 `expo-dev-client ~58.0.23` 조합이다. PowerShell에서 인용하지 않은 점 포함 인수를 실제 argv에서 `-Pandroid`와 나머지로 분리하는 것을 확인했다. `project.android`를 문자열 프로퍼티로 가리는 결과 `expo-constants`의 `libraryVariants` 오류가 났다. 인수를 인용하면 이 오류를 넘는다.
+
+CNG 재생성과 SecureStore 백업 제외 XML/Manifest 참조 확인을 완료했다. 기존 SDK 라이선스로 Gradle이 SDK Platform 37.0, Build Tools 37.0.0, CMake 3.22.1을 설치했다. 긴 격리 경로는 Worklets Ninja 디렉터리 생성에서 실패했고, 짧은 경로는 Gesture Handler codegen에서 Windows의 260자 한계 오류를 확인했다. 경로 제한 200은 CMake가 필요한 오브젝트 이름을 줄일 여유가 없어 실패했다. 격리 CNG 사본의 app Gradle에 `-DCMAKE_OBJECT_PATH_MAX=245`를 진단용으로 적용하고 x86_64 `assembleDebug`를 성공했다. APK를 기존 AVD의 신규 테스트 ID `dev.linub.p1verification`에 설치했다. 그 프로세스에서 다섯 탭, SecureStore의 저장·읽기·교체, AsyncStorage 설치 표식과 실제 강제 종료와 PID 교체 후 정상 레코드 유지, 별도 재실행에서 pending 재인증 판정, 계정 전환과 SecureStore 삭제까지 확인했다. APK는 `C:/junsu/l2-67b56/android/app/build/outputs/apk/debug/app-debug.apk`다. CMake 제한은 격리 사본의 생성 Gradle에만 적용했다. [CMake 오브젝트 경로 제한](https://cmake.org/cmake/help/v3.22/variable/CMAKE_OBJECT_PATH_MAX.html)
+
+### 재개 지점과 승인
+
+- P2-A-II는 별도 승인 후 `getRuntimeAuth().session`·`api.me`·`sessionAdapter`를 AuthProvider와 보호 HTTP Client에 조립하고, 세대 변경 시 Query 및 화면·앱 생명주기를 연결한다. [코드와 연결 계약](03-ARCHITECTURE.md#p2-a-i-구현과-p2-a-ii-연결점)
+- P2-A-III의 화면, P2-A-IV의 실제 HTTPS 연동, Android 실기기·iOS·출시, iOS Keychain 재설치와 백업 복구, P0-S1·P0-S2 전체 실제 통합 및 사용자 승인 보류 항목을 분리한다. [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)
+- App 기준 `676c8bff07c6529b21734894f77f055110fea1df`, FE `fec93cd507b3d6aeca358503ee7e09effb4246c8`, BE `346a91802bcd08bf34479efcc9c77bd9f13a0742`. FE는 깨끗하고 BE 시작 시점 Java 4개 diff와 현재가 일치한다. App 변경은 24개다. 기존 설계 문서 6개, `package.json` 테스트 등록, P1 API 2개와 `DevTools.tsx`, 신규 스크립트 2개와 `AuthStorageProbe.tsx`, `src/features/auth` 11개를 포함한다. 기존 P2-B 문서의 내용을 유지하고 변경 문서 링크 19개를 확인했다. 추가 의존성이나 lock 변경은 없다.

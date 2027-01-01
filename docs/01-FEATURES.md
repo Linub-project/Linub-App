@@ -13,6 +13,8 @@
 | F-AUTH-01 | 이메일·비밀번호 로그인, 빈 값 제출 제한, Enter 제출, 실패 토스트, 성공 후 홈 | 공개 | A-MOB-01, A-USER-04 | 이전 | `src/pages/authentication/login/index.jsx` LoginPage, `src/contexts/authContext.jsx` | 키보드 완료, 로그인 복귀 대상, 로딩 중 중복 제출 |
 | F-AUTH-02 | 가입 이메일 코드 요청·재요청, 인증 성공 시 입력 잠금, 닉네임·비밀번호·확인, 약관·개인정보 열람 모달과 필수 동의, 가입 성공 안내 및 로그인 이동 | 공개 | A-MAIL-02, A-MAIL-01, A-MOB-04 | 이전 | `src/pages/authentication/signup/index.jsx` SignupPage | 코드 실패 후 재요청, 편집 시 확인 초기화, 가입 완료 후 로그인 진입 및 웹 쿠키 비의존 |
 | F-AUTH-03 | 새로고침 세션 복구, 현재 사용자 로드, 헤더 로그아웃과 인증 상태 초기화 | 회원/복구 중 | A-MOB-02, A-MOB-03, A-USER-04 | 이전 | `src/contexts/authContext.jsx` AuthProvider, `src/apis/instance.js`, `src/components/common/header/index.jsx` | 콜드 스타트·포그라운드·계정 전환·만료 |
+모바일 인증의 A-MOB-01–04는 BE 코드 구현을 확인했다. F-AUTH-01은 A-MOB-01 뒤 A-USER-04로 사용자 상태를 확인한다. F-AUTH-02에서 A-MAIL-02로 REGISTER 코드를 발송하고 A-MAIL-01로 검증한 뒤, 같은 코드를 A-MOB-04에 전달한다. 가입 완료 후에는 로그인 화면으로 이동한다. F-APP-01의 갱신과 로그아웃은 A-MOB-02/03을 사용한다. 기존 웹 쿠키 인증의 A-AUTH-01–03/06과 별개다. P2-A-I의 앱 인증 API와 세션 엔진은 구현했다. 로그인·가입·내 정보 화면, 전체 앱 연결, 실제 HTTPS 통합과 플랫폼 검증은 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)을 따른다.
+
 ## 홈, 공개 탐색과 사전
 
 | ID | 기능과 확인된 동작 | 권한 | API | 범위 | FE 근거 | 네이티브 검토 |
@@ -54,7 +56,7 @@
 
 | ID | 기능과 확인된 동작 | 권한 | API | 범위 | FE 근거 | 네이티브 검토 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-MY-01 | 내 프로필·자격 현황과 활동 집계/학습 기록 표시, 프로필 사진 선택·미리보기, 닉네임·소개 수정, 로그아웃 | 회원 본인 | A-USER-03, A-USER-04, A-USER-05, A-USER-07, A-USER-08, A-AUTH-03 | 이전 | `src/components/my/intro/{profile,aggregation,record}/index.jsx`, `src/pages/my/index.jsx` | 사진 MIME/용량·편집 취소·무통계 상태 |
+| F-MY-01 | 내 프로필·자격 현황과 활동 집계/학습 기록 표시, 프로필 사진 선택·미리보기, 닉네임·소개 수정, 로그아웃 | 회원 본인 | A-USER-03, A-USER-04, A-USER-05, A-USER-07, A-USER-08, A-MOB-03 | 이전 | `src/components/my/intro/{profile,aggregation,record}/index.jsx`, `src/pages/my/index.jsx` | 사진 MIME/용량·편집 취소·무통계 상태 |
 | F-MY-02 | 주간 학습 목표 값 수정과 통계 갱신, 서버는 월요일 변경만 허용 | 회원 본인 | A-USER-08, A-USER-09 | 이전 | `src/components/my/intro/record/index.jsx` | 서울 기준 검증, 실패 시 기존 값 유지 |
 | F-MY-03 | 마이페이지 개요의 통계, 최근 시험/재개, 추천 오답에서 즉시 복습, 최근 문제 요청·심사 개요 | 회원 본인 | A-USER-06, A-EXAM-10, A-EXAM-13, A-PROB-08, A-PROB-12, A-PROB-15, A-STUDY-03 | 이전 | `src/components/my/dashboard/intro/index.jsx` | 섹션별 로딩·실패, 추천 비어 있음 |
 | F-MY-04 | 자격 인증 요청, 종류·증빙 이미지 필수·미리보기, 심사 상태/기록 및 인증 배지 | 회원 본인 | A-USER-01, A-USER-02, A-USER-03, A-MEDIA-01 | 이전 | `src/components/my/dashboard/certification/index.jsx`, `src/components/my/intro/profile/index.jsx` | 웹의 업로드 전 선택 UI 유지, 제출 증빙 펼치기는 PrivateImage 사용 |

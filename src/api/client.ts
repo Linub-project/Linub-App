@@ -5,12 +5,13 @@ import { buildApiUrl, readJson, writeJson, type JsonValue, type Query } from './
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 type ResponseFormat = 'json' | 'text' | 'void';
-type RequiredSession = { generation: number; accessToken: string | null };
+type RequiredSession = { generation: number; accessToken: string | null; accessVersion?: number };
 
 export type ApiSessionAdapter = {
   getSession: () => RequiredSession | null;
   onUnauthorized?: (result: {
     generation: number;
+    accessVersion?: number;
     replayAllowed: boolean;
     signal: AbortSignal;
   }) => 'retry' | void | Promise<'retry' | void>;
@@ -27,6 +28,9 @@ export type ApiRequestOptions<T = unknown> = {
   decode?: (value: unknown) => T;
   auth?: 'public' | 'required';
   replay?: 'safe-read';
+  expectedStatus?: number;
+  // Synchronous notification at the transport boundary. Callers use it to track ambiguous writes.
+  onDispatch?: () => void;
 };
 
 function apiOrigin(resolve: () => Environment) {
@@ -113,6 +117,7 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
           requestHeaders.set('Authorization', 'Bearer ' + token);
         }
         let response: Response;
+        options.onDispatch?.();
         try {
           const transport = dependencies.fetch ?? globalThis.fetch;
           response = await transport(url.toString(), {
@@ -125,6 +130,10 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
         ensureActive();
         if (response.redirected || (response.url && new URL(response.url).origin !== origin)) {
           throw new ApiError('configuration');
+        }
+        if (response.ok && options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
+          void response.body?.cancel().catch(() => {});
+          throw new ApiError('format', { status: response.status });
         }
 
         if (response.ok && (format === 'void' || response.status === 204 || response.status === 205)) {
@@ -163,7 +172,9 @@ export function createApiClient(resolveEnvironment: () => Environment, dependenc
           const replayAllowed = method === 'GET' && options.replay === 'safe-read';
           let decision: 'retry' | void;
           try {
-            decision = await session.onUnauthorized({ generation: initialSession.generation, replayAllowed, signal });
+            decision = await session.onUnauthorized({
+              generation: initialSession.generation, accessVersion: initialSession.accessVersion, replayAllowed, signal,
+            });
           } catch {
             ensureActive();
             throw error;

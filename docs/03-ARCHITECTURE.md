@@ -1,4 +1,4 @@
-﻿# Linub 앱 기술 설계
+# Linub 앱 기술 설계
 
 ## 초기 분석 기준점
 
@@ -90,21 +90,42 @@ src/
 - **R-ARCH-03 (P1)** 미인가 링크 및 계정 데이터 섞임은 앱 라우트와 Query 캐시 경계에서 발생할 수 있다. 인증 복구 전 보호 경로 렌더를 기다리고, logout 시 scope를 폐기하며 앱 링크/취소/만료 테스트를 한다. 통신·자료 위험은 [INTEGRATION](02-INTEGRATION.md)을 기준으로 한다.
 ## 모바일 인증 상태와 HTTP Client
 
-확정 스택과 feature 구조를 사용한다. `features/auth`가 session reducer, SecureStore adapter, 갱신 coordinator, auth API를 소유한다. `api`는 endpoint 정책 및 HTTP 분류를 담당하며 auth 구현은 조립 지점에서 주입한다. 출제·지원·커뮤니티 안전과 계정 삭제의 query·mutation·DTO는 각 feature 모듈에 위치한다. 공통 content renderer는 화면/계정 의존을 갖지 않는다. 서버 로그인·갱신 계약은 [B-01](02-INTEGRATION.md#b-01-모바일-인증-계약)을 따른다.
+`features/auth`가 세션 reducer, SecureStore 어댑터, 인증 API 호출과 single-flight를 소유한다. `api`는 전달과 오류 분류를 맡고 `AppProviders`에서 `createRuntimeApiClient(adapter)`를 조립한다. 서버 토큰·세션·오류 계약은 [B-01](02-INTEGRATION.md#b-01-모바일-인증-계약)을 따른다.
 
-| 앱 상태 | 입력과 전환 | 화면 및 데이터 경계 |
-| --- | --- | --- |
-| booting | 설치 표식·SecureStore 읽기 → 자격 부재 시 anonymous → 있으면 세션 갱신 후 me | 보호 스택 마운트 전 splash/로딩 |
-| anonymous | 가입 후 로그인 화면, 로그인·/me 성공 및 credential 저장 확인 후 authenticated | 공개 탭과 로그인만, 사용자 query 미생성 |
-| authenticated | 화면 진입 GET·mutation, Access 만료/정형 401 시 refreshing | 현재 세대 키로만 개인 자료 접근 |
-| refreshing | 요청마다 시작하지 않고 같은 세대의 Promise 공유. 성공 후 대기한 안전 읽기 재시도, 불확실하면 recoverable 또는 reauthRequired | 새 사용자 확인이 필요한 부팅 중에는 보호 화면 대기. 기존 화면은 전송 잠금/상태 안내 |
-| recoverable | 오프라인/일시 장애이면 만료와 구별. 연결 복구 후 명시적 재시도. 갱신이 전송되었는지 확인할 수 없다면 재인증 안내 | 사용자의 암호화 저장값과 비민감 복구 메타는 보존. 새 세션 확인 전 상세·보호 자료를 복구하지 않음 |
-| reauthRequired | 세션 거절·만료·재사용 감지, 또는 응답 유실로 교체 확인 불가 | 보안 저장 삭제 및 보호 스택 정리 후 로그인. 같은 사용자의 학습 복구는 적용 정책에 따라 허용하되 세대를 넘어 결과를 재사용하지 않음 |
-| signingOut/switching | 먼저 session generation 증가, 요청 취소, 화면·파일·캐시 제거. 서버 폐기 시도 뒤 로컬 자격 폐기 완료를 확인 | 요청 경합과 늦은 갱신 결과 무시. 새 계정은 cleanup 완료 후 마운트 |
+| 상태 | 전환과 처리 |
+| --- | --- |
+| `booting` | 설치 표식 확인 후 SecureStore 읽기. 신규 설치에서 이전 Keychain 값은 먼저 삭제한다. 자격 없음은 anonymous, 손상은 재로그인, 저장소 일시 장애는 recoverable. 저장된 idle 기한 만료 또는 pending 세션은 자동 재전송 없이 재인증으로 보낸다. 정상 레코드는 refresh 후 새 값 저장과 me 성공까지 보호 화면을 보류한다. |
+| `anonymous` | 앱 회원가입은 A-MAIL-02→A-MAIL-01→A-MOB-04→로그인 순이다. 실제 코드·비밀번호는 화면 메모리에만 둔다. 최초 로그인에서 토큰 쌍을 검증하고 보안 저장을 완료한 뒤 Access를 메모리에 두고 me를 조회한다. me 성공 후 사용자와 세대가 맞으면 안전한 원래 경로 또는 홈으로 이동한다. 저장 실패는 자격을 게시하지 않고 수신한 refresh로 원격 폐기를 최선 노력하며 새 로그인을 안내한다. |
+| `authenticated` | 현재 세대와 사용자 키로만 보호 화면·캐시를 연다. Access 만료가 임박하거나 서버에서 현재 세대의 보호 요청에 401이 오면 갱신을 평가한다. me가 일시 실패하면 서버 자격을 보존한 채 recoverable에서 me를 다시 확인한다. |
+| `refreshing` | 세대별 하나의 Promise. 전송 전에 같은 보안 레코드에 pending을 저장한다. 성공 응답을 검증하고 새 refresh·만료 시각으로 단일 교체한 후 메모리 Access를 갱신한다. 동일 세대의 명시적 안전 GET만 한 번 재전송한다. 저장 실패·잘못된 성공 응답·요청 유실에서는 pending을 남기고 옛 자격을 재전송하지 않는다. |
+| `recoverable` | 네트워크 미연결, 저장소 일시 장애, me의 5xx·빈 503을 안내한다. me 재조회와 토큰 회전을 구분한다. 확실한 전송 전 실패는 원래 레코드의 pending을 되돌릴 수 있지만 fetch 인계 이후 타임아웃·취소·네트워크 오류는 전송 여부 미확인으로 본다. |
+| `reauthRequired` | `MOBILE_AUTH_002`, idle 만료, 해결되지 않은 pending 또는 교체 실패로 안전하게 자동 재개할 수 없는 상태. 모바일 refresh의 빈 401은 확정 폐기와 구분한다. 이 경우 이전 토큰을 재전송하지 않고 연결 오류/재로그인 동선을 제공한다. 사용자 재인증을 시작할 때 기존 레코드와 캐시를 안전하게 정리한다. |
+| `signingOut`·`switching` | 먼저 세대를 증가시키고 이전 요청·갱신·저장 결과를 차단한다. 보호 스택, Query 캐시와 개인 파일을 정리하고 SecureStore 삭제 결과를 확인한다. 읽어 둔 해당 세션의 refresh는 메모리에서만 제한된 시간 동안 원격 logout에 사용한다. 오프라인·타임아웃은 로컬 종료와 서버 폐기 미확인으로 나눈다. 새 계정은 이전 정리가 끝난 뒤 마운트한다. |
 
-자체 client는 경로·메서드·응답 타입·인증 필요 여부·리플레이 가능 여부를 명시한다. 입력 URI는 검증된 base 아래에 결합하고, 인증은 같은 API origin에만 Bearer를 붙인다. fetch에서 HTTP 상태를 명시적으로 다루고 204/빈 응답, JSON, 다운로드/업로드를 처리한다. JSON decode 오류, offline/timeout/abort, 인증 만료, 권한, 서버 도메인 오류를 구분한다. 401 중 정형 세션 만료 신호만 갱신하고, 회전·로그인·가입은 coordinator를 우회해 갱신 루프를 차단한다. VIEW/READ의 안전한 요청만 토큰 교체 후 최대 한 번 재전송한다. 집계를 바꾸는 A-PROB-15, 폼 제출·선택·업로드·생성은 기본 자동 retry 0이다. 확정된 멱등 키가 있는 서버 작업만 동일 키로 진입하고 정체를 모르는 상태에서 이중 생성하지 않는다. Query focus/online 매니저, AbortSignal, 사용자 세대 폐기를 이용해 백그라운드·수동 갱신을 조정한다.
+### P1 인터페이스 적용
 
-**SecureStore 정책** Access Token은 메모리, refresh와 갱신 진행 표시를 단일 보안 레코드로 저장한다. 새 refresh를 저장할 때 정상 단계까지 함께 치환한다. Android에서는 앱 제거 시 키 접근이 사라지고 Expo 백업 예외를 유지한다. iOS Keychain 값은 동일 bundle ID 재설치 후 남을 수 있어 샌드박스 설치 표식이 없으면 이전 자격을 삭제하고 새 로그인을 받는다. 기기 간 이전용 Keychain 접근성을 적용하지 않고 앱 활성 시 접근 가능한 SDK 옵션을 P0에서 검증한다. 저장 실패, key unavailable, 재설치 및 백업 복구는 성공 세션으로 간주하지 않는다. 초기에는 생체 인증 옵션을 요구하지 않으며 저장 adapter 경계로 향후 도입을 허용한다. 계정 전환·로그아웃·탈퇴 때 민감 자원 및 토큰 삭제 작업은 세대로 보호한다. [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+- `src/api/client.ts`의 `getSession`은 현재 세대와 메모리 Access를 반환한다. 앱의 로그인·가입·이메일·갱신·로그아웃을 공개 전송으로 호출해 Bearer 주입과 interceptor 재진입을 피한다. `/me`와 보호 API는 `auth: 'required'`다. `src/api/runtimeClient.ts`는 명명된 `expo/fetch`로 origin·리다이렉트·쿠키 정책을 유지한다.
+- `onUnauthorized({generation,accessVersion,replayAllowed,signal})`는 보호 요청의 HTTP 401에서 발송 당시의 세대와 Access 버전을 사용한다. 이미 교체된 버전에서 온 401은 현재 Access로 안전 GET을 최대 한 번 재전송할 수 있다. 보호 경로의 빈 401은 후보지만 만료 전용 신호는 아니다. 비멱등 요청은 새 Access가 생겨도 자동 재전송하지 않는다. 개별 호출의 abort는 그 호출의 대기만 취소하며 공유 회전은 세션 수명에서 관리한다.
+- `src/api/errors.ts`는 401·403·503을 각각 authentication·forbidden·server로 분류하고 `status`를 보존한다. `client.ts`의 network/timeout/cancelled에는 서버 도달 보장이 없다. `src/config/environment.ts`의 요청 전 설정 검사, offline 상태 및 디스패치 경계를 호출자가 따로 기록한다. `ApiError`에 raw headers, 토큰, 입력 원문을 저장하지 않는다.
+- `src/query/client.ts`의 `privateQueryKey`는 환경·origin·userId·generation을 구분한다. 세대를 먼저 증가시킨 뒤 `removePrivateQueries`로 해당 prefix를 취소·제거한다. 공개 캐시는 유지하고 Query 캐시 영속 저장은 도입하지 않는다. `connectivity.ts`의 foreground/online 갱신은 자동 Refresh를 둘 이상 만들지 않도록 coordinator를 통한다.
+- `src/spikes/secureStorage/record.ts`는 version·owner·refreshCredential·refreshPending의 검증 방식을 참고한다. P2-A 실제 단일 레코드에는 refresh와 검증한 UTC 만료, 스키마 버전, 설치·세션 연결 값, pending 표시를 둔다. 최초 로그인에서는 me 성공 전 임시 레코드로 관리한 뒤 확인한 사용자 ID를 연결한다. ID와 화면 권한은 서버 me로 확정한다. Access·비밀번호·이메일 코드를 AsyncStorage나 Query에 기록하지 않는다. 설치 표식은 비밀이 없는 별도 로컬 값이다. 독립 앱에서 삭제·재설치, 백업, iOS Keychain 잔존과 잠긴 저장소를 검증한다. [Expo SecureStore SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+
+### P2-A-I 구현과 P2-A-II 연결점
+
+| 경로 및 인터페이스 | 실구현 |
+| --- | --- |
+| `features/auth/api`, `validation` | B-01 타입·입력·응답의 단일 계약. 범용 Client의 `expectedStatus/onDispatch/accessVersion`을 사용한다. [연동 계약](02-INTEGRATION.md#p2-a-i-앱-api-구현) |
+| `storage/sessionRecord.ts` | `schemaVersion:1`, `installationId`, `environment`, `origin`, `sessionRecordId`, nullable `userId`, `refreshToken`, `refreshExpiresAt`, `refreshPending`. Access와 가입 증명은 저장하지 않는다. |
+| `storage/installation.ts`, `sessionStorage.ts` | 비밀 없는 `{version,id,blocked}` 표식은 AsyncStorage. `service`와 `fixture` 키를 분리한다. 표식이 없으면 이전 SecureStore 삭제와 읽기 확인 후 설치 ID를 생성한다. 플랫폼 UUID는 기존 Expo `uuid.v4`를 이용한다. |
+| `storage/nativeSessionStorage.ts` | `WHEN_UNLOCKED_THIS_DEVICE_ONLY` SecureStore 어댑터. iOS Keychain과 Android Auto Backup의 실제 재설치 검증은 플랫폼 게이트다. |
+| `session/coordinator.ts` | React와 독립. `snapshot()`, `restore()`, `beginLogin()`·`rejectLogin()`·`acceptLogin()`, `profileAccess()`·`confirmUser()`·`profileUnavailable()`, `refresh()`·`signOut()`를 제공한다. |
+| `features/auth/runtime.ts` | `getRuntimeAuth()`가 검증 origin에 고정한 `{session,api,sessionAdapter}`를 반환한다. `api.me()`만 준비 자격을 사용하고 서비스용 `sessionAdapter`는 회원 확인 후 자격을 제공한다. |
+
+한 저장소 인스턴스에서 쓰기·삭제를 FIFO로 수행하며 SecureStore와 표식의 쓰기·삭제는 다시 읽어 확인한다. 종료 시 세대를 먼저 바꾸고, 앞서 시작한 네이티브 쓰기 뒤에 차단 표식과 삭제가 이어진다. SecureStore 삭제가 실패해도 차단 표식이 남으면 재실행 시 해당 자격을 복구하지 않는다. 두 저장소가 동시에 실패해 지속 상태를 확인할 수 없으면 `unconfirmed`와 현재 프로세스 차단으로 표시한다. 저장소 간 원자적 커밋은 전제하지 않는다.
+
+정상 회전은 같은 세대에서 Access version만 증가시킨다. 동일 세대에서 공유 Promise 한 개를 사용하고, 각 호출의 취소는 공유 갱신과 분리한다. 회전 전 pending 기록, 회전 후 레코드 교체 확인 순으로 Access를 게시한다. 로그인·로그아웃·사용자 변경 이후의 늦은 결과는 세대 또는 Access 버전 비교에서 제외한다. 응답 유실에서 pending은 콜드 스타트 재전송을 막는다.
+
+P2-A-II는 `restore()`→필요한 `refresh()`→`api.me()`→그 요청을 보낸 `profileAccess()` 스탬프로 `confirmUser()`를 조립한다. 로그인은 `beginLogin()`이 돌려준 세대에서 API를 호출하고 `acceptLogin()` 또는 `rejectLogin()`으로 끝낸다. `sessionAdapter`와 `createRuntimeApiClient`를 연결하고, 세대 변경 시 `removePrivateQueries` 및 보호 스택·AppState를 연결한다. UI·Context·Router와 사용자 캐시 정리는 P2-A-II 이후다.
 
 ## 학습 진행 복구
 
