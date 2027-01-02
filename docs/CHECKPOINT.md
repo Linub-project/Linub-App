@@ -463,3 +463,41 @@ COMPLETED · 2027-01-01 22:55 KST. 앱 인증 UI, 로컬 fixture 연동과 Andro
 - App `2e31c06d1dedacfcc132069695691a0ea7f2a677` (master)는 깨끗하게 시작했고 이번 단계 변경 47개가 작업 트리에 있다. BE `346a91802bcd08bf34479efcc9c77bd9f13a0742` (mobile)의 기존 Java 파일 4개 diff 해시는 시작·종료 모두 `3230df61ce47404f175423a583c978bd004112bf`다. FE `fec93cd507b3d6aeca358503ee7e09effb4246c8` (develop)는 깨끗하다. Agent CLI가 `--go`에서도 자동으로 추가한 네이티브 설정과 의존성은 시작 상태로 돌리고, Metro와 기존 APK를 사용했다. App의 `app.json`, lock, CNG 플러그인은 기준과 일치하며 신규 의존성은 없다. 커밋과 푸시는 수행하지 않았다.
 
 로컬 재현은 `node scripts/p2aii-fixture.mjs`, ADB의 `tcp:8871`·`tcp:8083` reverse, `EXPO_PUBLIC_APP_ENV=local` 및 `EXPO_PUBLIC_LINUB_AUTH_FIXTURE=1`의 `expo start --go --offline --port 8083`을 사용한다. 다음 작업은 별도 승인 후 P2-A-IV에서 격리 HTTPS·DB·메일 수신함을 준비하고 실제 로그인·가입·회전·폐기를 확인하는 것이다. Android 실기기, iOS·Keychain, 백업·재설치, 서명 빌드, 한국어 IME 조합과 Web는 이번 실행 범위에서 각각 미검증 또는 제외로 관리한다. [후속 조건](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)
+
+
+## P2-A-IV 실제 백엔드 인증 통합
+
+갱신 2027-01-02 09:28:06 +09:00. 전체 COMPLETED. Android 에뮬레이터의 실제 인증 통합 조건을 충족했다. P2-A-III의 증적은 위에 보존한다.
+
+| 작업 | 상태 | 근거 또는 다음 작업 |
+| --- | --- | --- |
+| P2-A-IV.0 | COMPLETED | 실제 App 인증 모듈과 BE 작업 트리의 연동 경계를 확인했다. 시작 회귀 87/87, 이전 APK SHA-256 일치. |
+| P2-A-IV.1.1 | COMPLETED | BE 작업 트리의 격리 사본을 JDK 21에서 `bootJar --offline`으로 빌드했다. MySQL 8.0.38 REPEATABLE-READ, 빈 `linub_verify`, 수신 전용 SMTP, 임시 JWT·파일 경로를 사용한다. |
+| P2-A-IV.1.2 | COMPLETED | API 37에서 fixture를 끄고 staging의 service namespace로 TLS 접속과 `/me`를 확인했다. 호스트 TLS는 신뢰하지 않은 CA와 불일치 SAN을 거부했다. |
+| P2-A-IV.2.1 | COMPLETED | Android 정상 로그인·시험 탭 복귀·회원 상세와 SecureStore를 확인했다. 잘못된 형식·자격·계정 상태·연결 실패·503·로그인 커밋 후 응답 유실의 안내와 재시도 횟수를 확인했다. |
+| P2-A-IV.2.2 | COMPLETED | 실제 SMTP 계약, 코드 오류·기간·소비·409, Android의 발송·재발송·입력 오류·약관·가입 후 로그인, 메일 발송과 가입 커밋 이후 응답 유실을 확인했다. |
+| P2-A-IV.3.1 | COMPLETED | 같은 세대의 실제 보호 401 4개, refresh POST 1회, 재조회 성공 3개와 요청 취소 1개, 새 Credential 1개, Access Version +1. |
+| P2-A-IV.3.2 | COMPLETED | 재사용·access, idle, absolute 만료·5세션 상한·다른 세션 유지를 격리 TLS와 DB에서 확인했다. Android에서 폐기된 세션의 접근 거절과 재로그인 안내를 확인했다. |
+| P2-A-IV.4 | COMPLETED | Android PID 변경 및 복구·503·연결 유실·오프라인 콜드 스타트·정상 및 오프라인 로그아웃을 확인했다. A의 늦은 /me·보호 조회·PATCH 뒤 B의 데이터만 표시됐고 공개 Query는 유지됐다. |
+| P2-A-IV.5 | COMPLETED | 기존 웹 로그인·가입·Secure 쿠키·재발급·로그아웃, 모바일 구분, 미인증 401·인가 403·알림 행 소유권을 HTTPS API로 확인했다. |
+| P2-A-IV.6 | COMPLETED | 실제 커밋 후 HTTPS 응답을 끊었다. refresh POST 1건, 소비·새 Credential 각 1건, Android와 프록시 자동 재전송 0건, PID 변경 및 수동 복구 후 추가 전송 0건. 다른 origin 리다이렉트는 요청 전달 0건. |
+| P2-A-IV.7 | COMPLETED | Android SecureStore 암호문·설치 표식·분리된 fixture 저장 영역, 환경·origin 변경, 불일치 SAN을 확인했다. 전용 앱 ID에서 삭제·재설치 후 익명과 이전 refresh 전송 0건을 확인했다. |
+| P2-A-IV.8.1 | COMPLETED | 서비스 코드 결함은 재현되지 않았다. 실제 API·UI 검증 도구를 추가했고 기존 87/87, TypeScript, lint, SDK 호환성, 순환 의존성·평문 저장 검사 및 Android smoke를 통과했다. |
+| P2-A-IV.8.2 | COMPLETED | Android Hermes export와 소스맵 및 Gradle release 리소스에서 fixture·검증 도구·CA 제외를 확인했다. 문서와 Git 범위를 확인하고 전용 프로세스와 테스트 앱을 종료했다. |
+
+시작 기준은 App f720ef926848fd39d680e60b04f5f65852163eca (master) clean, FE fec93cd507b3d6aeca358503ee7e09effb4246c8 (develop) clean, BE 346a91802bcd08bf34479efcc9c77bd9f13a0742 (mobile) 기존 수정 4개다. BE diff 식별값은 3230df61ce47404f175423a583c978bd004112bf이며 index는 clean이다.
+
+검증 중 BE의 `2f772b4edc8cc2e901ec3d414b1eb9a9a9d715b1` (`security`) 커밋을 확인했다. 해당 커밋과 시작 시 기존 수정의 diff 식별값이 일치한다. 격리 빌드에 사용한 Java 사본과 현재 원본 Java를 파일별 SHA-256으로 비교했고 차이는 0개였다.
+
+- Android 재현 APK는 `dev.linub.p2aiv`, x86_64, API 37 에뮬레이터용이며 SHA-256은 `078F000987DFC0209C644FDA7B026E862F9F5B668D82C1B4BE800CE0FC6B7F7C`이다. 신규 CA를 신뢰하기 위해 기존 APK의 검증용 사본에서 Expo CNG로 새 debug 바이너리를 생성했다.
+- `npm.cmd test` 87/87, `contracts.py` 9개 검증 묶음, `android.py` 18개 실제 Android 시나리오가 통과했다. 별도의 새 DB에서 프로필 이미지 전환, 가입 증명 만료·소비·409와 인증 POST 중복 탭을 확인했다. `npx.cmd --yes @expo/agent-cli typecheck`, `lint`, `install --check`, `smoke --android --no-start --no-reload --no-screenshot`, `git diff --check`를 통과했다. Android Metro는 기존 `unstable_settings.initialRouteName`에 대해 사용 중단 예정 경고를 냈다. 해당 라우트들의 실제 앱 동작과 통합 검증은 통과했다.
+- 원본 App `f720ef9`의 변경은 설계 문서 6개와 `scripts/p2aiv/`로 한정한다. 앱 런타임, 의존성·lock, CNG 및 배포 설정의 diff는 없다. BE는 `2f772b4`, FE는 `fec93cd5`에서 clean이다. 이번 작업에서 BE·FE 편집, 커밋 및 푸시는 수행하지 않았다.
+- 격리 Spring·MySQL·SMTP·HTTPS 프록시, Metro, 에뮬레이터와 전용 ADB를 종료했다. 자동 승인 검토에서 격리 디렉터리 전체의 재귀 삭제가 차단됐다. 임시 서명 키와 자격 설정 파일은 개별로 삭제했으며 `C:/junsu/liv-ef1cf/`에는 정지된 합성 DB, 인증서 공개 파일, 빌드와 로그가 남아 있다.
+- 다음 단계는 사용자 승인 후 P3다. P3 회원 기능의 권한과 공용 출시 조건은 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)을 따른다. 운영 DB, Android 실기기·정식 ABI, iOS·Keychain·POST 전송, 실제 백업 복원, 서명 Preview/Release와 웹 브라우저 UI는 후속 검증 항목이다.
+
+재현 도구는 [scripts/p2aiv](../scripts/p2aiv/)에 둔다.
+
+1. 원본 BE의 작업 트리를 짧은 별도 경로에 복사하고 사본의 `application.properties`를 비운다. JDK 21로 `gradlew.bat bootJar --offline`을 실행한다. `sandbox.py <run-dir> <jar> <java> <mysql-directory> --openssl <openssl.exe>`는 빈 DB, 로컬 SMTP, 루프백 TLS와 제어 포트를 연다. API 19443, 잘못된 SAN 19444, 리다이렉트 관측기 19445를 사용하며 backend 18782, MySQL 33318, SMTP 11026, 제어 19880은 호스트 루프백에 한정한다.
+2. 별도 앱 사본은 `dev.linub.p2aiv`와 Expo SDK 58용 Expo Dev Client를 사용한다. 사본 config에 기존 재전송 플러그인과 검증용 `debug-trust.cjs`를 추가하고 `LINUB_P2AIV_CA`로 생성한 CA의 공개 파일을 지정한다. `npx.cmd expo prebuild --platform android --no-install` 후 격리 Android 디렉터리에서 `gradlew.bat ':app:assembleDebug' '-PreactNativeArchitectures=x86_64' '-Pandroid.builder.sdkDownload=false' --offline --console=plain`으로 빌드한다.
+3. `prepare_metro.py <isolated-app>`를 실행하고 사본의 `.env.local`에 `EXPO_PUBLIC_APP_ENV=staging`, `EXPO_PUBLIC_API_BASE_URL=https://127.0.0.1:19443`, `EXPO_PUBLIC_LINUB_AUTH_FIXTURE=0`, `EXPO_PUBLIC_LINUB_SERVICE_AUTH_CHECK=1`을 지정한다. 독립 앱에 8083, 19443, 19444, 19445만 ADB reverse로 연결하고 Metro는 `npx.cmd expo start --dev-client --localhost --port 8083`으로 실행한다. 실제 계정은 `contracts.py`가 합성한다. ADB 대상은 이 검증의 `emulator-5554`, 전용 서버 포트는 5038이다.
+4. `android.py <run-dir> <scenarios...>`는 지정한 순서대로 실행한다. `login`은 익명 화면에서 A로 로그인한다. `rotation`, `restore`, `offline`은 로그인된 A를 사용하고, `login-errors`, `signup`, `signup-loss`, `signup-email-errors`, `signup-proof-errors`, `late-profile`, `profile-image`는 익명 상태에서 시작한다. `account-switch`, `rotation-loss`, `revoked`, `at-rest`, `reinstall`은 A 로그인 뒤 개별 실행한다. `wrong-origin`과 `environment-scope`는 준비한 A의 저장 레코드를 두고 Metro의 환경을 바꾼 경우에 실행한다. 완료 후 격리 디렉터리에 `stop` 파일을 만들어 Spring과 MySQL, SMTP 및 프록시를 종료한다.

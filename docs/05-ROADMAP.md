@@ -33,13 +33,23 @@ P0-L1·P0-T·P1의 독립 작업과 테스트용 기반은 착수 지시 후 진
 | P2-A-I | 인증 API, SecureStore, 설치 표식, 순수 세션 엔진 구현. Expo Go 및 격리 독립 Android APK 실행 검증 | [실행 결과](CHECKPOINT.md#p2-a-i-인증-기반과-세션-엔진), 정식 앱 빌드 환경과 실기기·iOS 검증 |
 | P2-A-II | 앱 인증 통합 및 Android fixture 검증 완료 | Android 서비스 인증은 새 CNG 플러그인을 포함한 바이너리에서 사용. 실행 환경과 결과는 [증적](CHECKPOINT.md#p2-a-ii-애플리케이션-인증-통합) 참조 |
 | P2-A-III | 인증 UI 구현 및 Android fixture 검증 완료 | [작업 범위와 검증 결과](CHECKPOINT.md#p2-a-iii-인증-ui와-내-정보) |
-| P2-A-IV | 별도 착수 승인 대기 | 격리 HTTPS·테스트 DB·메일 수신함을 준비해 로그인, 코드 재발송·가입, 사용자 정보, 회전 및 폐기를 검증. 플러그인 포함 Android 실기기 및 iOS·Keychain·백업·서명 빌드의 검증을 분리 |
+| P2-A-IV | API 37 Android 에뮬레이터에서 핵심 HTTPS 인증 검증 통과 | [실제 연동](02-INTEGRATION.md#p2-a-iv-실제-https-연동), [플랫폼별 실행 항목](CHECKPOINT.md#p2-a-iv-실제-백엔드-인증-통합) |
 
 P2-A-III의 검증 범위는 Android·iOS 네이티브를 대상으로 한다. Web 호환성 작업과 Web export·브라우저 검증은 사용자 결정에 따라 이번 범위에서 제외한다.
 
 - Windows 독립 Android 빌드는 Gradle `-Pandroid.builder.sdkDownload=false`를 PowerShell에서 인용해 이전 `libraryVariants` 평가 오류를 넘겼다. 격리 x86_64 `assembleDebug`는 짧은 경로와 CMake `CMAKE_OBJECT_PATH_MAX=245`를 적용한 테스트 사본에서 성공했다. 원본 CNG 빌드의 영구 조정 여부와 모든 ABI·배포 검증은 후속 항목이다.
 - 사용자 보류는 계정 변경 이벤트의 전체 모바일 세션 폐기 연결(P2-B.11.3), 인증 rate limiting(P2-B.11.4), 기존 관리자 임시 토큰, 웹 토큰 용도·폐기, 사전 메모 matcher와 웹 가입의 이메일 소유 증명이다. 공용 운영 전 권한·인증 위험을 승인된 정책으로 해결하고 P0-S1·P0-S2 실제 격리 검증을 별도로 닫는다.
-- 출시 준비에는 운영 DB 이메일 UNIQUE 적용 확인, Android 실기기 및 정식 앱 ID·전체 ABI, iOS 실기기·Keychain, 재설치와 백업 복구, 서명된 Preview/Release 검증이 남아 있다.
+- 출시 준비에는 운영 DB 이메일 UNIQUE 적용 확인, Android 실기기 및 정식 앱 ID·전체 ABI, iOS 실기기·Keychain, 실제 백업 복구, 서명된 Preview/Release 검증이 남아 있다. iOS에서 서버 커밋 직후 응답이 유실됐을 때 OS가 인증 POST를 다시 보내는지도 확인한다.
+- P3의 공용 화면과 회원 기능 개발은 기존 공통 인터페이스로 착수할 수 있다. 보호 기능을 실제 연동할 때는 해당 API의 권한 계약을 확인한다. 사전 개인 메모는 기존 권한 matcher 위험이 해결된 뒤 실제 연동하고, 차단 정책을 사용하는 홈·검색은 P5-S1 계약을 사용한다. P3 구현은 별도 사용자 승인 후 시작한다.
+
+| P2-A-IV 플랫폼 검증 | 상태 |
+| --- | --- |
+| Android API 37 에뮬레이터, x86_64 Development Build | 실제 HTTPS 통합·콜드 스타트·세션 격리·네이티브 POST 재전송 방지와 smoke 통과. Android 서비스 인증에는 계속 CNG가 포함된 독립 앱이 필요하다. |
+| Android 재설치 및 백업 | 독립 앱 삭제·재설치와 자격 미복원 통과. 패키지의 cloud backup·device transfer XML에서 SecureStore 제외 확인. 에뮬레이터의 Backup Manager가 꺼져 있어 실제 백업 복원은 대기. |
+| Android 실기기·정식 앱 ID·전체 ABI | 에뮬레이터만 연결되어 실기기는 미실행. 대상 ABI와 정식 앱 ID는 출시 단계 검증. |
+| iOS·Keychain 및 네이티브 재전송 | Windows에서 iOS 실행 환경이 없어 소스만 확인. iOS의 서버 커밋 후 응답 유실, 보안 저장·재설치는 출시 전 실제 검증이 필요하다. |
+| Android Release용 JS·리소스 | Hermes와 source map에서 fixture·검증 화면이 제외됐다. Gradle release 네이티브 리소스에서 검증용 CA와 네트워크 설정이 제외됐다. 서명 Preview/Release는 검증 대기. |
+| 운영과 공용 사용 | 운영 DB UNIQUE 및 P0-S1·P0-S2의 미완료 조건을 별도로 추적한다. 기존 승인 보류 항목은 [보안 검토](02-INTEGRATION.md#p2-b-결함-및-출시-조건)를 따른다. |
 
 ## P1 재현 절차
 

@@ -692,7 +692,7 @@ A-FILE-04는 삭제된 `/files/**` 정적 매핑의 이전 ID다. 현재 엔드�
 | `dictionary/command/SubcommandListResponse` | `id:Long; name:String; description:String` |
 ### B-01 모바일 인증 계약
 
-기준은 `Linub-BE@346a918`의 `controller/authentication/MobileAuthController.java`, `flow/authentication/Mobile{Login,Refresh,Logout,Signup}Flow.java`, `model/authentication/Mobile*`다. 네 POST는 `JwtAuthenticationFilter`에서 Bearer 처리 전에 분기한다. Cookie가 필요 없고 `Set-Cookie`를 발급하지 않는다. 성공과 Controller에서 처리한 실패에 `Cache-Control: no-store`가 적용된다. 격리 환경에서 HTTP와 MySQL을 검증했으며 운영 주입값과 HTTPS 브라우저 정책은 검증 대기다. [검증 기록](CHECKPOINT.md#p2-b-인증-구현-검토)
+기준은 `controller/authentication/MobileAuthController.java`, `flow/authentication/Mobile{Login,Refresh,Logout,Signup}Flow.java`, `model/authentication/Mobile*`다. 네 POST는 `JwtAuthenticationFilter`에서 Bearer 처리 전에 분기한다. Cookie가 필요 없고 `Set-Cookie`를 발급하지 않는다. 성공과 Controller에서 처리한 실패에 `Cache-Control: no-store`가 적용된다. 운영 주입값과 브라우저에서의 쿠키 동작은 검증 대기다. [P2-B HTTP 검증](CHECKPOINT.md#p2-b-인증-구현-검토), [P2-A-IV HTTPS 검증](#p2-a-iv-실제-https-연동)
 
 | ID 및 경로 | 요청 JSON 및 인증 | 성공과 부수 효과 | 호출 정책 |
 | --- | --- | --- | --- |
@@ -817,6 +817,25 @@ Android의 SDK 58 `expo/fetch`는 OkHttp를 사용한다. 보호 조회가 일�
 
 `EmailCodeService.generateVerificationCode`는 SecureRandom으로 100000–999999를 만든다. 목적별 발급 기한은 REGISTER 10분, REISSUE 5분, WITHDRAWAL 3분이다. `Email.verify` 성공 후 +30분, 오입력 5회째 만료다. 최신 행을 createdAt와 PK 역순으로 선택해 잠그며, `EmailCodeService.verifyCode` 및 `MobileSignupFlow.signup`의 `noRollbackFor=EmailVerificationAttemptException`이 오입력 카운트를 커밋한다. 모바일 가입에서 암호 확인→REGISTER proof 검증→중복 검사→proof 소비→User 생성 순으로 처리한다. 실패 카운트 예외는 소비·생성보다 먼저 발생하고, User 저장 실패는 소비를 같이 롤백한다. `UserRegisteredEvent`는 `AFTER_COMMIT`에서 새로운 트랜잭션으로 가입 알림을 만든다. 웹도 동일 최신 proof를 잠그고 소비하지만 `SignupRequest`에 코드가 없어 가입 호출자와 앞선 이메일 확인을 결합하지 못한다. DB UNIQUE와 웹 증명 결합 보류는 아래 이슈를 따른다. [Spring 트랜잭션 롤백 규칙](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)
 
+#### P2-A-IV 실제 HTTPS 연동
+
+격리 Spring Boot 4.1.1과 MySQL 8.0.38의 현재 BE 작업 트리를 Android API 37 Development Build에 연결했다. 루프백 프록시는 테스트 CA의 IP SAN 인증서를 제시하고 Spring으로 한 번만 전달한다. 자격증명과 요청 본문은 증적에 남기지 않는다. 서버 상태 변경이나 외부 메일 발송은 격리 환경에 한정했다. 실제 실행 절차는 [체크포인트](CHECKPOINT.md#p2-a-iv-실제-백엔드-인증-통합)에 둔다.
+
+| 계약 | 실제 검증 |
+| --- | --- |
+| A-MOB-01, A-USER-04 | 모바일 로그인 200은 `no-store`와 토큰·UTC 만료 시각을 반환했고 쿠키가 없었다. 앱은 저장 뒤 Bearer로 `/me`를 조회해 회원·자격 정보를 확인했다. DB에서 저장된 refresh digest와 세션을 확인했다. 잘못된 DTO는 `400 GLOBAL_002`, 미등록·비밀번호 불일치·비활성·정지·탈퇴·관리자 로그인은 모두 `401 MOBILE_AUTH_001`이었다. |
+| A-MAIL-01–02, A-MOB-04 | 실제 SMTP의 6자리 코드를 사용했다. 잘못된 코드의 1–4회 `EMAIL_003`, 5회 `EMAIL_005`와 DB 누적, 최초 코드·가입 증명 각각 만료 `EMAIL_007`, 재발송 전 코드 거절과 이메일 변경 뒤 이전 증명의 사용 거절을 확인했다. 가입은 쿠키와 본문 없는 `201`, 증명 재사용은 `400 EMAIL_010`이다. 등록된 이메일 재발송은 `409 EMAIL_008`, DB UNIQUE 충돌에서 가입은 `409 USER_004`이며 증명 소비가 롤백됐다. |
+| A-MOB-02 | Android의 실제 access 만료에서 같은 세대의 보호 조회 4건이 401을 받았다. 공유 refresh POST는 1건, 안전한 조회 재전송은 3건이었다. 대기 중 개별 취소한 요청은 재전송이 없었으며 늦은 401은 새 Access Version으로 복구했다. Credential은 한 건만 추가됐고 기존 한 건만 소비됐다. 별도 세션에서 소비된 refresh를 거절하고 `REVOKED`를 커밋했으며 후속 access·refresh도 거절했다. |
+| 세션 수명 | 격리 테스트 access는 2분이었다. 정상 설정값은 access 15분, refresh idle 14일, absolute 30일, 최대 활성 5개다. 격리 DB에서 idle·absolute 만료와 초과 시 가장 오래 회전하지 않은 세션만 폐기되는 조건을 확인했다. |
+| A-AUTH-01–03·06, A-USER-04 | HTTPS에서 기존 웹 가입·로그인·`/me`·`reissue`·로그아웃과 `HttpOnly; Secure; SameSite=None` 쿠키를 확인했다. 모바일 로그인·로그아웃 후 웹 세션이 유지됐고 웹 로그아웃 후 모바일 세션이 유지됐다. 모바일 Bearer는 웹 로그아웃·재발급 및 관리자 보호 API에서 403, 미인증 회원 조회·비공개 미디어는 401이었다. 웹 refresh를 모바일에서, 모바일 opaque refresh를 Bearer로 사용하면 거절됐다. 계정 상태 변경은 현재 모바일 보호 요청을 거절했고 이후 refresh 요청에서 해당 세션을 폐기했다. |
+| A-NOTE-02 및 P0-S2 | 타인의 단건 알림 읽음 요청은 `403 NOT_002`이고 DB 값도 유지됐다. 본인 200 이후 DB에서 읽음이 확인됐다. 비공개 파일은 미인증 경계만 확인했다. 쿠키 검증은 HTTPS API 수준에서 수행했으며 브라우저 UI 검증은 대기한다. |
+
+Android에서 보호 조회가 다른 루프백 origin으로 302를 반환하면 전송 계층이 차단하며 목적지에 요청이 도달하지 않았다. 서비스 인증 POST에 Cookie와 Bearer가 붙지 않는 것을 확인했다. 일반 보호 조회의 503은 세션 회전 없이 오류로 반환됐다. 콜드 스타트 회전 후 `/me`의 503와 연결 종료에서는 사용자 확인 전 보호 콘텐츠를 숨겼고 저장한 회전 값으로 `/me`만 다시 확인했다. 세부 앱 동작과 플랫폼별 검증 상태는 [로드맵](05-ROADMAP.md#p2-b-검증과-p2-a-진입-조건)을 참조한다.
+
+프록시가 실제 BE의 refresh 성공 응답을 받은 뒤 Android에 바이트를 보내기 전에 HTTPS 연결을 종료했다. DB는 기존 Credential 소비와 신규 Credential 저장을 각 1건으로 기록했고 세션은 활성 상태였다. 최초 POST 1건 이후 Android·프록시 자동 재전송, PID를 바꾼 재실행 및 수동 재확인까지 추가 POST가 모두 0건이었다. SecureStore에는 pending이 남았고 보호 접근은 잠기며 재로그인을 안내했다. 로그인 200, 메일 발송 200과 가입 201의 커밋 후 응답 유실에서도 해당 POST는 각 1건이었다. 가입 결과를 확인할 수 없는 화면은 로그인 경로를 안내했고, 실제 생성된 회원으로 로그인했다.
+
+같은 origin에서 앱 환경을 바꾸거나 다른 origin으로 전환해 시작하면 저장된 이전 세션을 전송하지 않았다. 신뢰하는 테스트 CA로 서명했으나 IP SAN이 다른 인증서에서 Android 로그인은 연결 오류를 표시했다. 해당 HTTPS 프록시의 API 요청 수는 0이었다. 호스트에서도 잘못된 SAN과 신뢰 목록 밖의 CA는 거절됐다. 정상 서버의 호스트 측 협상은 TLS 1.3이었다.
+
 #### P2-B 결함 및 출시 조건
 
 | 우선순위 | 근거·조건·영향 | 검증과 권장 수정 | P2-A·운영 판단 |
@@ -837,7 +856,7 @@ Android의 SDK 58 `expo/fetch`는 OkHttp를 사용한다. 보호 조회가 일�
 | --- | --- | --- | --- |
 | R-INT-01 · P0/P2 · P0 위험 | 기존 웹은 메모리 Bearer·갱신 쿠키, 모바일 인증은 다른 수명/저장 모델 | B-01 및 앱 세션 상태표 적용. 기존 FE 인증 흐름 유지 | 성공·만료·강제 종료·동시 요청·응답 유실·로그아웃·다중 기기와 웹 회귀. 각 플랫폼 출시 전 필수 |
 | R-INT-06 · P0-S1 · 긴급 | `controller/admin/AdminController.getAccessToken`은 사용자 조회와 ADMIN 역할을 확인한다. 비밀번호·ACTIVE 상태 검증은 일반 LoginFlow와 다르며 `SecurityConfig`가 발급 경로를 공개 처리한다. 앱에서 관리자 화면을 제외해도 공용 BE 영향을 받는다 | 자격증명·ACTIVE·관리자 권한을 안전한 공통 검증기로 강제한다. 유효 관리자 성공의 문자열 응답·경로 유지, 잘못된 요청은 401/403 일반화와 감사 기록. 정적 FE 호출처 없음, 배포 담당자가 외부 관리 호출자와 노출을 확인 | 서비스 테스트에서 검증 실패에 토큰 발급 호출이 없음, 정상 관리자와 권한 제한을 검증. 공용 스테이징/운영 BE 배포 차단 |
-| R-INT-04 · P0-S1 · 구현 확인 | `NotificationController.readNotification`이 principal의 userId를 전달하고 `NotificationUpdateService.read`가 알림 소유자를 검사한다. 전체 읽음의 사용자 범위 유지 | B-03의 정상 200·타인 403·미존재 404 계약 | DB fixture와 실제 격리 서버 회귀 검증 대기 |
+| R-INT-04 · P0-S1 · 단건 소유권 검증 | `NotificationController.readNotification`이 principal의 userId를 전달하고 `NotificationUpdateService.read`가 알림 소유자를 검사한다. 전체 읽음의 사용자 범위 유지 | B-03의 정상 200·타인 403·미존재 404 계약 | [격리 HTTPS 단건 소유권](#p2-a-iv-실제-https-연동) |
 | R-INT-05 · P0-S2 · 구현 확인 | `FileUtil`과 `WebConfig`의 루트 분리, `PrivateImageController`의 권한별 이미지 조회 확인 | B-04의 실제 계약, 기존 예시 마이그레이션 생략. 게시글 moderation·viewer 필터는 후속 운영 정책 범위 | 격리 서버 fixture로 실제 저장 위치, 환경별 루트 분리, 타인·비회원 접근 및 권한별 캐시 응답 확인 |
 | R-INT-08 · P0-S1 · P1 위험 | `SecurityConstant`가 dictionaries 전체 공개 패턴을 등록. `DictionaryCreateController.patchUserMemo`와 `DictionarySearchController.getUserDictionaryMemos/getDictionaryMemo`는 principal 필수, Flow/저장소는 사용자/사전 쌍을 사용. 비회원 요청을 명시적으로 거절하는 보안 경계가 현재 패턴에 없음 | GET memos/개별 memo와 PUT 개별 memo matcher를 광역 공개보다 앞에 인증으로 등록. 공개 사전 GET 허용 범위를 구체화. 미인증/만료 401을 정형화, 본인 DTO·성공 유지. 앱 회원 화면 guard는 UX | Spring Security 규칙 테스트에서 공개 상세와 회원 메모 분리, 익명 요청이 Flow에 닿지 않음, 사용자 A/B 격리 확인. 메모 기능 출시 전 필수 |
 | R-INT-07 · P0-S1 · 부분 구현 | JWT 파싱 오류와 인증 진입점 401/403을 사용자 BE 변경에서 정리했다. 기존 웹 토큰 용도 구분, 상태/역할 재확인 및 서버 세션 폐기는 보류 | 모바일 B-01과 별도로 웹 토큰 이행·재로그인·폐기 정책 승인 필요 | 정상 웹 로그인·갱신·로그아웃 및 만료 응답을 격리 검증. 계정 삭제 적용 전 전체 세션 무효화 필요 |

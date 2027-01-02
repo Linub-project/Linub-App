@@ -143,6 +143,10 @@ Root Stack의 `(auth)`는 `/login`·`/signup`을 탭 바 밖에서 연다. 공�
 
 `useSignup`은 이메일마다 현재 작업의 AbortController를 보관한다. 이메일 변경·재발송·화면 이탈에서 작업을 끝내고 늦은 응답을 폐기한다. 검증한 가입 코드·비밀번호는 화면 메모리에만 두며 라우트, Query, 저장소에 넣지 않는다. 약관은 화면 위의 네이티브 모달에 표시해 가입 폼의 수명을 유지한다.
 
+P2-A-IV에서 같은 조립을 사용해 서비스 origin과 테스트 저장소의 경계를 확인했다. 격리 빌드는 Android debug source set에서만 루프백 CA를 읽으며, 앱 환경은 staging·HTTPS·service namespace를 사용한다. 공통 Client와 Query로 실제 보호 조회와 로그인 흐름을 검증했다. iOS의 후속 검증은 `nativeSessionStorage.ts`의 `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, 설치 표식 경계와 Expo fetch의 URLSession 전송을 포함한다. [실행 증적](CHECKPOINT.md#p2-a-iv-실제-백엔드-인증-통합), [Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config), [Expo SecureStore](https://docs.expo.dev/versions/v58.0.0/sdk/securestore/)
+
+P3의 공용 조회는 `apiClient`와 `publicQueryKey`를 사용한다. 회원 화면과 캐시 키는 `useAuth().scope`와 `privateQueryKey`를 사용하며, 재전송이 허용된 읽기만 `replay: 'safe-read'`로 표시한다. 변경 후 화면·캐시 반영에는 요청 당시 scope를 `canCommitProtected`로 확인한다. [권한·API 계약](02-INTEGRATION.md#p2-a-iv-실제-https-연동)
+
 ## 학습 진행 복구
 
 **확정 범위** F-EXAM-02/F-LEARN-02의 선택 및 현재 위치는 F-APP-05가 프로세스 재시작 이후 복구한다. 자유 풀이와 복습 화면에 있던 문제 배열·보기 섞기와 Context 보관은 현재 정적 FE 구현이며, 복습 응답의 `ProblemReviewResponse`에서는 오답 기록 ID와 문항 ID가 다르다. 모의시험은 기존 서버 세션으로만 읽어온 상태를 표시한다.
